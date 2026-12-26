@@ -354,7 +354,7 @@ namespace IronManGame
                     // Nits-ish scale so bloom threshold 1.1
                     // catches bulbs/reactor like built-in did.
                     mat.SetFloat("_EmissiveIntensity",
-                        emission * 6f // v0.1.16 Linear);
+                        emission * 6f); // v0.1.16 Linear
                     mat.EnableKeyword("_EMISSIVE_COLOR_MAP");
                 }
             }

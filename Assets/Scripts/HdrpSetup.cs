@@ -308,7 +308,7 @@ namespace IronManGame
                 // dark in Tucker's v0.1.14 shot; overshoot and
                 // let ACES roll off.
                 SetParamAny(env,
-                    new Color(0.30f, 0.42f, 0.62f) // v0.1.16 Linear: back to slate scale,
+                    new Color(0.30f, 0.42f, 0.62f), // v0.1.16 Linear: back to slate scale
                     "staticAmbientColor", "ambientColor",
                     "staticLightingSkyAmbientColor");
                 object sky = AddOverride(profile,

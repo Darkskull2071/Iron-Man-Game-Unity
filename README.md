@@ -13,6 +13,9 @@ via SerializedObject (no public PlayerSettings setter exists).
 ProjectSettings also explicit now: product/company name,
 1920x1080, fullscreen, run in background. Unity may ask to
 restart the editor after the input-handler change — say yes.
+Also fixes two v0.1.16 compile errors where inline comments
+ate punctuation (HdrpSetup.cs missing comma, WorldBuilder.cs
+commented-out closing paren); project swept for the pattern.
 
 ## v0.1.16
 
