@@ -1,0 +1,153 @@
+// GPU forge-fire simulation (v0.1.9).
+//
+// One thread per particle: buoyancy, curl-ish sway, inward taper
+// and respawn at the coals all happen here; the CPU only sets
+// uniforms and dispatches. Rendering is ForgeFire.shader reading
+// the same buffer as a StructuredBuffer (instanced billboards).
+//
+// STRUCT LAYOUT CONTRACT — must match GpuForgeFire.Particle in
+// C# and the copy in ForgeFire.shader exactly:
+//   float3 position (12) + float life (4)
+//   float3 velocity (12) + float maxLife (4)
+//   float seed (4) + float size (4) + float kind (4) + float pad
+//   = 48 bytes, no hidden padding (every field 4-byte aligned,
+//   float3s start on 16-byte boundaries).
+// kind: 0 = flame tongue, 1 = ember spark.
+
+#pragma kernel CSMain
+
+struct Particle
+{
+    float3 position;
+    float life;
+    float3 velocity;
+    float maxLife;
+    float seed;
+    float size;
+    float kind;
+    float pad;
+};
+
+RWStructuredBuffer<Particle> _Particles;
+
+float _DeltaTime;
+float _SimTime;
+float3 _EmitterPos;    // coal bed centre (world space)
+float3 _EmitterHalf;   // spawn half-extents (x, unused, z)
+uint _Count;
+float _Reset;          // 1 on the first dispatch: stagger ages
+
+// Small integer hash -> [0,1). Deterministic per (id, salt, cycle)
+// so respawns vary without any CPU-side random state.
+float Hash(uint id, uint salt)
+{
+    uint h = id * 2654435761u + salt * 2246822519u
+        + (uint)(_SimTime * 60.0) * 3266489917u;
+    h ^= h >> 15;
+    h *= 2246822519u;
+    h ^= h >> 13;
+    return (h & 0x00ffffffu) / 16777216.0;
+}
+
+Particle Respawn(uint id, bool stagger)
+{
+    Particle p;
+    // Roughly one particle in eight is an ember.
+    p.kind = (id % 8u == 0u) ? 1.0 : 0.0;
+    p.seed = Hash(id, 1u);
+    p.pad = 0.0;
+
+    float rx = Hash(id, 2u) * 2.0 - 1.0;
+    float rz = Hash(id, 3u) * 2.0 - 1.0;
+    if (p.kind > 0.5)
+    {
+        // Ember: tight spawn, fast rise, long life, tiny.
+        p.position = _EmitterPos + float3(
+            rx * _EmitterHalf.x * 0.7,
+            Hash(id, 4u) * 0.12,
+            rz * _EmitterHalf.z * 0.7);
+        p.velocity = float3(
+            (Hash(id, 5u) - 0.5) * 0.35,
+            1.7 + Hash(id, 6u) * 1.7,
+            (Hash(id, 7u) - 0.5) * 0.35);
+        p.maxLife = 1.2 + Hash(id, 8u) * 1.5;
+        p.size = 0.035 + Hash(id, 9u) * 0.04;
+    }
+    else
+    {
+        // Flame tongue: full coal bed, lazy rise, short life.
+        p.position = _EmitterPos + float3(
+            rx * _EmitterHalf.x,
+            Hash(id, 4u) * 0.15,
+            rz * _EmitterHalf.z);
+        p.velocity = float3(
+            (Hash(id, 5u) - 0.5) * 0.18,
+            0.85 + Hash(id, 6u) * 0.65,
+            (Hash(id, 7u) - 0.5) * 0.18);
+        p.maxLife = 0.7 + Hash(id, 8u) * 0.9;
+        p.size = 0.30 + Hash(id, 9u) * 0.32;
+    }
+    p.life = p.maxLife;
+    if (stagger)
+    {
+        // First frame (or quality rebuild): spread ages and lift
+        // each particle to roughly where it would already be, so
+        // the fire starts full-height instead of growing from 0.
+        float used = Hash(id, 10u) * p.maxLife;
+        p.life = p.maxLife - used;
+        p.position += p.velocity * used * 0.85;
+    }
+    return p;
+}
+
+[numthreads(64, 1, 1)]
+void CSMain(uint3 dispatchId : SV_DispatchThreadID)
+{
+    uint id = dispatchId.x;
+    if (id >= _Count) return;
+
+    if (_Reset > 0.5)
+    {
+        _Particles[id] = Respawn(id, true);
+        return;
+    }
+
+    Particle p = _Particles[id];
+    p.life -= _DeltaTime;
+    if (p.life <= 0.0)
+    {
+        _Particles[id] = Respawn(id, false);
+        return;
+    }
+
+    float t = 1.0 - p.life / p.maxLife; // 0 born, 1 dying
+    float dt = _DeltaTime;
+
+    if (p.kind > 0.5)
+    {
+        // Ember: slight gravity, drag, nervous flicker sway.
+        p.velocity.y -= 0.35 * dt;
+        p.velocity.xz *= max(0.0, 1.0 - 0.55 * dt);
+        p.velocity.x += sin(_SimTime * 7.0 + p.seed * 91.0) * 0.55 * dt;
+        p.velocity.z += cos(_SimTime * 6.3 + p.seed * 57.0) * 0.55 * dt;
+    }
+    else
+    {
+        // Flame: buoyancy strongest when young, then it coasts.
+        p.velocity.y += 1.35 * (1.0 - t) * dt;
+        p.velocity.xz *= max(0.0, 1.0 - 0.9 * dt);
+        // Curl-ish sway, phase varies with height so tongues
+        // bend instead of translating rigidly.
+        p.velocity.x += sin(_SimTime * 3.1 + p.seed * 39.0
+            + p.position.y * 4.0) * 0.85 * dt;
+        p.velocity.z += cos(_SimTime * 2.7 + p.seed * 51.0
+            + p.position.y * 3.4) * 0.85 * dt;
+        // Inward pull toward the chimney axis: the column
+        // tapers as it rises into the hood.
+        p.velocity.xz += (_EmitterPos.xz - p.position.xz)
+            * 0.55 * dt;
+    }
+
+    p.position += p.velocity * dt;
+    _Particles[id] = p;
+}

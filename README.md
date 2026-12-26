@@ -1,4 +1,29 @@
-# Iron Man Game — Unity Port v0.1.8
+# Iron Man Game — Unity Port v0.1.9
+
+## v0.1.9
+
+**Brighter cave.** The cave read a touch too dark, so one
+coherent lift: PostFX exposure 1.10 → 1.25, trilight ambient
+colours up ~15% with intensity 1.05, hanging lamps 1.15 → 1.30,
+wall sconces 1.0 → 1.15, forge light 1.9 → 2.1. Sun and
+crepuscular shaft untouched; the ACES shoulder keeps emissive
+highlights and bloom from blowing out, and the title screen
+stays moody.
+
+**GPU particle forge fire.** The forge fire is now simulated
+entirely on the GPU: a compute shader
+(`Assets/Resources/Shaders/ForgeFire.compute`) runs buoyancy,
+curl-ish sway, inward taper into the hood and respawn for every
+particle, and `ForgeFire.shader` draws them as instanced
+camera-facing billboards straight from the same buffer —
+procedural teardrop flame sprite with noise erosion, colour
+ramping white-yellow → orange → deep red, plus ember sparks
+(one particle in eight) flickering up the chimney. Counts by
+F2 tier: Low 512, Medium 2048, High 4096. If compute shaders
+are unavailable or anything fails to load, the old CPU
+ParticleSystem fire stays on — it's only switched off once the
+GPU sim is confirmed running. This is also the big test of the
+automatic updater: launch, and v0.1.9 should install itself.
 
 ## v0.1.8
 

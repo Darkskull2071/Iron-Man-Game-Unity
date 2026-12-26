@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.8) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.9) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.8";
+        public const string Version = "0.1.9";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -130,6 +130,9 @@ namespace IronManGame
         private readonly GameObject[] _stands = new GameObject[4];
         private Light _sun;
         private Light _forgeLight;
+        // GPU forge fire (v0.1.9); inactive if compute failed
+        // and the CPU particle fire is running instead.
+        private GpuForgeFire _gpuFire;
         private Light _flameLight;
         private Light _beamLight;
         private Light _doorAlarmLight;
@@ -398,13 +401,15 @@ namespace IronManGame
         private void UpdateAmbientFx(float dt)
         {
             if (_forgeLight != null)
-                _forgeLight.intensity = 1.9f + Mathf.Sin(Time.time * 11f) * 0.25f
-                    + Random.Range(-0.08f, 0.08f);
-            // Wall sconces (v0.1.8): gentle per-light flicker,
-            // phase-offset so they never pulse in unison.
+                _forgeLight.intensity = 2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
+                    + Mathf.Sin(Time.time * 23f + 1.3f) * 0.12f
+                    + Random.Range(-0.06f, 0.06f);
+            // Wall sconces (v0.1.8, base 1.0 -> 1.15 in v0.1.9):
+            // gentle per-light flicker, phase-offset so they
+            // never pulse in unison.
             for (int i = 0; i < _wallLights.Count; i++)
-                _wallLights[i].intensity = 1.0f
-                    + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.07f
+                _wallLights[i].intensity = 1.15f
+                    + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
                     + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
             // Pickup bob/spin (also behind the title screen).
             foreach (Pickup p in _pickups)
@@ -1174,6 +1179,10 @@ namespace IronManGame
             for (int i = 0; i < _wallLights.Count; i++)
                 _wallLights[i].enabled =
                     _qualityLevel > 0 || i % 2 == 0;
+            // GPU forge fire (v0.1.9): 512 / 2048 / 4096
+            // particles by tier; no-op on the CPU fallback.
+            if (_gpuFire != null)
+                _gpuFire.SetQuality(_qualityLevel);
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;

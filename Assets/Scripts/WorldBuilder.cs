@@ -687,10 +687,14 @@ namespace IronManGame
             skyMat.SetFloat("_Exposure", 1.05f);
             RenderSettings.skybox = skyMat;
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.36f, 0.38f, 0.42f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.30f, 0.26f);
-            RenderSettings.ambientGroundColor = new Color(0.20f, 0.17f, 0.14f);
-            RenderSettings.ambientIntensity = 1f;
+            // v0.1.9 brightness lift (with PostFX exposure
+            // 1.10 -> 1.25): ambient colours up ~15% and
+            // intensity 1.05, so cave shadows open up without
+            // flattening the mood or touching the sun/shaft.
+            RenderSettings.ambientSkyColor = new Color(0.42f, 0.44f, 0.48f);
+            RenderSettings.ambientEquatorColor = new Color(0.39f, 0.35f, 0.30f);
+            RenderSettings.ambientGroundColor = new Color(0.23f, 0.20f, 0.16f);
+            RenderSettings.ambientIntensity = 1.05f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.62f, 0.70f, 0.80f);
@@ -1046,7 +1050,7 @@ namespace IronManGame
                     .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off; // glowing bulb casts nothing
                 PointLight(w, p + Vector3.down * 0.3f,
-                    new Color(1f, 0.82f, 0.55f), 1.15f, 11f);
+                    new Color(1f, 0.82f, 0.55f), 1.30f, 11f);
             }
 
             BuildForge();
@@ -1454,7 +1458,7 @@ namespace IronManGame
                     r.shadowCastingMode = ShadowCastingMode.Off;
                 _wallLights.Add(PointLight(t,
                     new Vector3(0f, 0.05f, 0.68f),
-                    new Color(1f, 0.68f, 0.36f), 1.0f, 7.5f));
+                    new Color(1f, 0.68f, 0.36f), 1.15f, 7.5f));
             }
         }
 
@@ -1478,12 +1482,31 @@ namespace IronManGame
                     -6.5f + Random.Range(-0.75f, 0.75f)),
                     Random.Range(0.13f, 0.22f),
                     Mat(new Color(1f, 0.45f, 0.12f), 0.6f, 0f, 2.6f));
-            MakeParticles(w, new Vector3(13.6f, 1.6f, -6.5f),
+            // CPU fire (kept as the fallback if compute is
+            // unavailable) + GPU fire (v0.1.9). The CPU systems
+            // are only switched off once the GPU sim is up.
+            ParticleSystem cpuFlames = MakeParticles(w,
+                new Vector3(13.6f, 1.6f, -6.5f),
                 new Color(1f, 0.6f, 0.2f, 0.8f), 0.3f, 0.8f, 1.4f, 90, 22f);
-            MakeParticles(w, new Vector3(13.6f, 1.7f, -6.5f),
+            ParticleSystem cpuSparks = MakeParticles(w,
+                new Vector3(13.6f, 1.7f, -6.5f),
                 new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f, 1.8f, 50, 18f);
+            var gpuFireGo = new GameObject("GpuForgeFire");
+            gpuFireGo.transform.SetParent(w, false);
+            _gpuFire = gpuFireGo.AddComponent<GpuForgeFire>();
+            if (_gpuFire.Initialize(
+                    new Vector3(13.6f, 1.5f, -6.5f),
+                    new Vector3(0.42f, 0f, 0.78f)))
+            {
+                cpuFlames.Stop(true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+                cpuSparks.Stop(true,
+                    ParticleSystemStopBehavior.StopEmittingAndClear);
+                cpuFlames.gameObject.SetActive(false);
+                cpuSparks.gameObject.SetActive(false);
+            }
             _forgeLight = PointLight(w, new Vector3(12.6f, 1.9f, -6.5f),
-                new Color(1f, 0.62f, 0.30f), 1.9f, 12f);
+                new Color(1f, 0.62f, 0.30f), 2.1f, 12f);
             _audio.MakeLoop("forge_loop", new Vector3(13.4f, 1.5f, -6.5f), 0.5f, 14f);
             // Anvil.
             Box(w, new Vector3(11.8f, 0.45f, -6.5f), new Vector3(0.5f, 0.9f, 0.5f),
