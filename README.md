@@ -1,4 +1,47 @@
-# Iron Man Game — Unity Port v0.1.20
+# Iron Man Game — Unity Port v0.1.21
+
+## v0.1.21
+
+**FastNoise terrain + texture upgrade + navmesh readiness**
+(the Unity-repo picks, minus suit effects — Tucker said no
+suit things yet, so no VFX Graph package either).
+
+- **FastNoiseLite terrain** (Assets/Scripts/FastNoiseLite.cs,
+  single-file C# following Auburn's FastNoiseLite design,
+  MIT): seeded OpenSimplex2-style gradient noise, fBm/ridged/
+  ping-pong fractals, cellular Voronoi, domain warp. The flat
+  valley ground box is now a 128x96 heightfield mesh with
+  rolling hills, flattened at the tunnel mouth/path corridor,
+  workshop pad and landing beacon, rising toward the boundary
+  ridges. Dirt path is a terrain-hugging ribbon. Distant
+  mountains are ridged-noise displaced. Trees/grass cluster
+  by noise density (groves + clearings); boulders and valley
+  pickups sit on the terrain. F2 Low hides half the grass.
+- **Material Maker-style PBR textures**: procedural maps
+  upgraded to 512px with per-kind node recipes — cave rock
+  (fBm + voronoi crack carve + strata), base floor (plates,
+  grout, rivets, cracks), brushed metal/suit (streaks + panel
+  seams), wood grain, new grass/dirt kinds. Albedo is tinted
+  (mineral patches, grout darkening), and albedo/normal/
+  metallic-smoothness/AO all derive from one cached height
+  field so they stay in register, HDRP MaskMap + Standard
+  packing both. Real Material Maker exports can replace
+  these later; also fixed a latent bug where Mathf.SmoothStep
+  (an interpolation) was used as a GLSL smoothstep mask in
+  the PBR worn/damp factors.
+- **NavMesh readiness** (Assets/Scripts/NavGraph.cs): no
+  guards yet, per Tucker. A 20-node authored waypoint graph
+  (base chamber/forge/storage/hall/crossroads/scrap/fuel
+  rooms, escape tunnel, valley path, workshop, beacon) with
+  A* pathfinding + line-of-sight smoothing, built at startup
+  (Console logs node count). No com.unity.ai.navigation
+  package: runtime NavMesh baking would add a download +
+  reflection surface to a code-built, auto-updated world;
+  the graph is deterministic and matches the layout exactly.
+  When guards arrive they call FindPath; swapping internals
+  for NavMesh.CalculatePath later won't change callers.
+
+Quest, HUD rule (Mark II+), updater unchanged.
 
 ## v0.1.20
 
