@@ -709,14 +709,16 @@ namespace IronManGame
                 RenderSettings.skybox = skyMat;
             }
             RenderSettings.ambientMode = AmbientMode.Trilight;
-            // v0.1.9 brightness lift (with PostFX exposure
-            // 1.10 -> 1.25): ambient colours up ~15% and
-            // intensity 1.05, so cave shadows open up without
-            // flattening the mood or touching the sun/shaft.
-            RenderSettings.ambientSkyColor = new Color(0.42f, 0.44f, 0.48f);
-            RenderSettings.ambientEquatorColor = new Color(0.39f, 0.35f, 0.30f);
-            RenderSettings.ambientGroundColor = new Color(0.23f, 0.20f, 0.16f);
-            RenderSettings.ambientIntensity = 1.12f;
+            // v0.1.11 lighting balance: ambient colours up
+            // ~45% and intensity 1.12 -> 1.25 (DayNight.cs
+            // drives these per-frame; keep the day values in
+            // sync). Tucker's v0.1.10 video showed the cave
+            // near-black away from the shaft — this fill is
+            // what makes rock/floor read as dim stone.
+            RenderSettings.ambientSkyColor = new Color(0.62f, 0.64f, 0.68f);
+            RenderSettings.ambientEquatorColor = new Color(0.58f, 0.52f, 0.44f);
+            RenderSettings.ambientGroundColor = new Color(0.38f, 0.34f, 0.28f);
+            RenderSettings.ambientIntensity = 1.25f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.62f, 0.70f, 0.80f);
@@ -795,12 +797,14 @@ namespace IronManGame
 
         // ------------------------------------------------- light shaft
 
-        /// <summary>Crepuscular rays (v0.1.6): nested additive
-        /// frustums from the roof crack down the sun direction to
-        /// the floor patch, plus slim offset streak shafts. Built-in
-        /// RP has no volumetrics, so the IronMan/LightShaft shader
-        /// (Resources/Shaders) fakes it: silhouette edge fade,
-        /// length fade, slow animated streaks. Falls back to an
+        /// <summary>Crepuscular rays: nested additive frustums
+        /// from the roof crack down the sun direction to the floor
+        /// patch, plus slim offset streak shafts. Since v0.1.11
+        /// these are only a faint dust-volume hint (~25% of their
+        /// old intensity) so the beam still reads when the sun is
+        /// off-screen; the actual rays are real screen-space
+        /// volumetric scattering in PostFX, emanating from the
+        /// sun disc and occluded by the rock. Falls back to an
         /// additive Standard material if the shader is missing.
         /// Geometry is authored in world space: crack centre
         /// (1.3, 7.2, 4.1), sun dir (0.355, -0.743, -0.567), floor
@@ -813,11 +817,11 @@ namespace IronManGame
 
             // Outer glow, mid, bright core.
             ShaftPiece(w, top, bottom, 1.85f, 1.55f, 2.75f, 2.35f,
-                warm, 0.16f, 14f, 0.30f);
+                warm, 0.04f, 14f, 0.30f);
             ShaftPiece(w, top, bottom, 1.35f, 1.12f, 2.05f, 1.75f,
-                warm, 0.20f, 18f, 0.38f);
+                warm, 0.05f, 18f, 0.38f);
             ShaftPiece(w, top, bottom, 0.85f, 0.70f, 1.35f, 1.15f,
-                warm, 0.26f, 22f, 0.45f);
+                warm, 0.07f, 22f, 0.45f);
 
             // Slim separate rays, offset inside the crack so the
             // beam breaks into crepuscular bands. Their floor ends
@@ -835,7 +839,7 @@ namespace IronManGame
                 Vector3 b = t + slope * (top.y - bottom.y);
                 b.y = bottom.y;
                 ShaftPiece(w, t, b, 0.42f, 0.36f, 0.62f, 0.54f,
-                    warm, 0.30f, 6f, 0.55f);
+                    warm, 0.05f, 6f, 0.55f);
             }
         }
 
@@ -940,9 +944,9 @@ namespace IronManGame
 
         private void BuildCave()
         {
-            Material rock = Mat(new Color(0.40f, 0.36f, 0.30f), 1f, 0f, 0f, "rock");
-            Material rockDark = Mat(new Color(0.28f, 0.25f, 0.21f), 1f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.42f, 0.38f, 0.32f), 1f, 0f, 0f, "floor");
+            Material rock = Mat(new Color(0.52f, 0.47f, 0.40f), 1f, 0f, 0f, "rock"); // v0.1.11: albedo up, was near-black in fill
+            Material rockDark = Mat(new Color(0.38f, 0.34f, 0.29f), 1f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.54f, 0.49f, 0.42f), 1f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
@@ -1077,11 +1081,11 @@ namespace IronManGame
                     Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
                     pointDown: false);
                 Sphere(w, p, 0.14f,
-                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.4f))
+                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.0f))
                     .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off; // glowing bulb casts nothing
                 PointLight(w, p + Vector3.down * 0.3f,
-                    new Color(1f, 0.82f, 0.55f), 1.30f, 11f);
+                    new Color(1f, 0.82f, 0.55f), 1.60f, 13f);
             }
 
             BuildForge();
@@ -1414,8 +1418,9 @@ namespace IronManGame
         /// <summary>Cave wall lights (v0.1.8): warm sconces mounted
         /// in the rock walls — 8 around the cave, 2 in the tunnel.
         /// Each is a dark metal backplate + arm + cone shade with an
-        /// emissive bulb (2.8x, blooms like the hanging lamps) and a
-        /// shadowless warm PointLight (range 7.5) pooling light on
+        /// emissive bulb (2.2x since v0.1.11, was 2.8x) and a
+        /// shadowless warm PointLight (range 11 since v0.1.11,
+        /// was 7.5 — pools were tiny) pooling light on
         /// the wall/floor. Flicker runs in UpdateAmbientFx; F2 Low
         /// disables half the lights (bulbs stay emissive). Order is
         /// round-robin by wall so the Low half still covers all
@@ -1429,7 +1434,7 @@ namespace IronManGame
             Material housing = Mat(new Color(0.16f, 0.16f, 0.18f),
                 0.55f, 0.7f, 0f, "metal");
             Material bulb = Mat(new Color(1f, 0.72f, 0.38f),
-                0.3f, 0f, 2.8f);
+                0.3f, 0f, 2.2f);
             // (wall point, inward direction)
             var spots = new[]
             {
@@ -1489,7 +1494,7 @@ namespace IronManGame
                     r.shadowCastingMode = ShadowCastingMode.Off;
                 _wallLights.Add(PointLight(t,
                     new Vector3(0f, 0.05f, 0.68f),
-                    new Color(1f, 0.68f, 0.36f), 1.15f, 7.5f));
+                    new Color(1f, 0.68f, 0.36f), 1.70f, 11f));
             }
         }
 
@@ -1499,7 +1504,7 @@ namespace IronManGame
             Material stone = Mat(new Color(0.34f, 0.30f, 0.27f), 1f, 0f, 0f, "rock");
             Material metal = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
             // Forge body on the east wall with hood + chimney.
-            Box(w, new Vector3(13.9f, 0.75f, -6.5f), new Vector3(2.2f, 1.5f, 3.2f),
+            Box(w, new Vector3(13.9f, 0.75f, -6.5f), new Vector3(2.2f, 1.5f, 2.6f),
                 stone, true);
             Box(w, new Vector3(13.6f, 1.15f, -6.5f), new Vector3(1.4f, 0.7f, 2.0f),
                 Mat(new Color(0.12f, 0.10f, 0.09f), 1f));
@@ -1512,13 +1517,13 @@ namespace IronManGame
                     1.35f + Random.Range(0f, 0.18f),
                     -6.5f + Random.Range(-0.75f, 0.75f)),
                     Random.Range(0.13f, 0.22f),
-                    Mat(new Color(1f, 0.45f, 0.12f), 0.6f, 0f, 2.6f));
+                    Mat(new Color(1f, 0.45f, 0.12f), 0.6f, 0f, 2.0f));
             // CPU fire (kept as the fallback if compute is
             // unavailable) + GPU fire (v0.1.9). The CPU systems
             // are only switched off once the GPU sim is up.
             ParticleSystem cpuFlames = MakeParticles(w,
                 new Vector3(13.6f, 1.6f, -6.5f),
-                new Color(1f, 0.6f, 0.2f, 0.8f), 0.3f, 0.8f, 1.4f, 90, 22f);
+                new Color(1f, 0.6f, 0.2f, 0.8f), 0.18f, 0.8f, 1.4f, 90, 22f);
             ParticleSystem cpuSparks = MakeParticles(w,
                 new Vector3(13.6f, 1.7f, -6.5f),
                 new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f, 1.8f, 50, 18f);
@@ -1527,7 +1532,7 @@ namespace IronManGame
             _gpuFire = gpuFireGo.AddComponent<GpuForgeFire>();
             if (_gpuFire.Initialize(
                     new Vector3(13.6f, 1.5f, -6.5f),
-                    new Vector3(0.42f, 0f, 0.78f)))
+                    new Vector3(0.34f, 0f, 0.62f))) // v0.1.11: tighter spawn, flame column reads
             {
                 cpuFlames.Stop(true,
                     ParticleSystemStopBehavior.StopEmittingAndClear);
@@ -1597,7 +1602,7 @@ namespace IronManGame
                 _suitFrameParts.Add(part);
             }
             GameObject ring = Torus(f, new Vector3(0f, 1.42f, 0.24f), 0.13f, 0.035f,
-                Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 3.2f),
+                Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 2.6f),
                 name: "ReactorRing");
             ring.SetActive(false);
             _suitFrameParts.Add(ring);
@@ -1625,9 +1630,9 @@ namespace IronManGame
         private void BuildTunnelAndOutside()
         {
             Transform w = _world;
-            Material rock = Mat(new Color(0.40f, 0.36f, 0.30f), 1f, 0f, 0f, "rock");
-            Material rockDark = Mat(new Color(0.28f, 0.25f, 0.21f), 1f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.42f, 0.38f, 0.32f), 1f, 0f, 0f, "floor");
+            Material rock = Mat(new Color(0.52f, 0.47f, 0.40f), 1f, 0f, 0f, "rock"); // v0.1.11: albedo up, was near-black in fill
+            Material rockDark = Mat(new Color(0.38f, 0.34f, 0.29f), 1f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.54f, 0.49f, 0.42f), 1f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
             // Tunnel z -13..-34, width 8.
@@ -1655,11 +1660,11 @@ namespace IronManGame
                 Cylinder(w, new Vector3(0f, 6.45f, z), 0.02f, 1.1f,
                     Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
                 Sphere(w, new Vector3(0f, 5.8f, z), 0.13f,
-                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 3.2f))
+                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 2.4f))
                     .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off; // glowing bulb
                 _tunnelLamps.Add(PointLight(w, new Vector3(0f, 5.4f, z),
-                    new Color(1f, 0.78f, 0.5f), 1.1f, 10f));
+                    new Color(1f, 0.78f, 0.5f), 1.45f, 12f));
             }
             foreach (Vector3 p in new[]
             {
@@ -1847,7 +1852,7 @@ namespace IronManGame
             if (kind == "cell")
             {
                 Cylinder(n, Vector3.zero, 0.16f, 0.5f,
-                    Mat(new Color(0.55f, 0.90f, 1f), 0.25f, 0f, 3.2f));
+                    Mat(new Color(0.55f, 0.90f, 1f), 0.25f, 0f, 2.6f));
                 Cylinder(n, new Vector3(0f, 0.32f, 0f), 0.10f, 0.14f,
                     Mat(new Color(0.25f, 0.25f, 0.28f), 0.4f, 0.9f));
             }
@@ -1870,7 +1875,7 @@ namespace IronManGame
             else if (kind == "core")
             {
                 Sphere(n, Vector3.zero, 0.24f,
-                    Mat(new Color(1f, 0.72f, 0.25f), 0.25f, 0f, 3.2f));
+                    Mat(new Color(1f, 0.72f, 0.25f), 0.25f, 0f, 2.6f));
                 Torus(n, Vector3.zero, 0.35f, 0.05f,
                     Mat(new Color(0.80f, 0.82f, 0.86f), 0.35f, 0.92f, 0f, "metal"),
                     new Vector3(75f, 0f, 0f));
@@ -2002,7 +2007,7 @@ namespace IronManGame
                 0.7f, 15f, TransparentMat(new Color(0.55f, 0.90f, 1f, 0.30f)));
             beam.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             Sphere(_world, new Vector3(0f, 15.4f, -100f), 0.8f,
-                Mat(new Color(0.75f, 0.95f, 1f), 0.2f, 0f, 3.2f))
+                Mat(new Color(0.75f, 0.95f, 1f), 0.2f, 0f, 2.6f))
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off; // beacon glow ball
             PointLight(_world, new Vector3(0f, 3f, -100f),

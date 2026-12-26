@@ -1,4 +1,36 @@
-# Iron Man Game — Unity Port v0.1.10
+# Iron Man Game — Unity Port v0.1.11
+
+## v0.1.11
+
+**Lighting balance pass.** Tucker's v0.1.10 video showed the
+cave near-black away from the sun shaft (props floating in
+void, sconce pools tiny) and the GPU forge fire as an
+overexposed white egg. Fixes: trilight ambient day colours up
+~45% with intensity 1.12 → 1.25 (night floor up only slightly,
+so night stays darker); rock/floor albedo lightened
+(0.40 → 0.52 rock, 0.42 → 0.54 floor); wall sconces
+1.15 → 1.70 intensity, range 7.5 → 11; hanging lamps
+1.30 → 1.60 / range 13; tunnel lamps 1.1 → 1.45 / range 12.
+Forge fire: particle size halved (0.30–0.62 → 0.15–0.32),
+count up (768 / 3072 / 6144 by F2 tier), tighter spawn,
+cooler colour ramp (orange/red dominate, pale yellow only at
+the base, peak HDR 2.15 → 1.55), stronger noise erosion.
+Bloom threshold 0.80 → 0.95, intensity 0.55 → 0.45 (Medium);
+exposure 1.35 → 1.28 so the shaft doesn't double-lift.
+Emissive trims: sconce bulbs 2.8 → 2.2, hanging bulbs
+2.4 → 2.0, tunnel bulbs 3.2 → 2.4, coals 2.6 → 2.0,
+reactor/ring/beacon glows 3.2 → 2.6.
+
+**Real sun god rays.** The crepuscular rays are no longer
+just a fake additive cone laid over the scene: PostFX now
+does screen-space volumetric light scattering — a radial
+blur of the bright sky/sun toward the sun's actual screen
+position (48 samples Medium, half res), with dark rock
+occluding, so rays emanate from the real sun disc through
+the roof crack and are carved by its edges. Fades when the
+sun leaves the frame and with sun elevation (warm at sunset,
+gone at night). The old cone mesh stays at ~25% intensity
+as a faint dust-volume hint for when the sun is off-screen.
 
 ## v0.1.10
 

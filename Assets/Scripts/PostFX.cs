@@ -15,6 +15,14 @@ namespace IronManGame
     /// cannot be relied on once an image effect owns the camera
     /// target).
     ///
+    /// v0.1.11: REAL god rays — screen-space volumetric light
+    /// scattering (GPU Gems radial blur toward the sun's screen
+    /// position, bright-pass occlusion mask from the HDR scene)
+    /// so rays emanate from the actual sun disc through the
+    /// cave crack and are occluded by real rock edges, instead
+    /// of the fake additive cone alone. DayNight.cs feeds
+    /// SunDirection/SunTint/SunVisibility every frame.
+    ///
     /// The Canvas is ScreenSpaceOverlay, so HUD/menus/title text
     /// render after this and stay crisp; only the 3D scene (and
     /// the cave behind the title) is graded.
@@ -24,24 +32,33 @@ namespace IronManGame
     /// </summary>
     public class PostFX : MonoBehaviour
     {
-        // Tuned conservative: the crepuscular shaft already reads
-        // bright in Tucker's screenshots, so threshold sits where
-        // emissives (forge/lamps/reactor at 1.7-3.2x, sky plug,
-        // beam) bloom but sunlit rock mostly does not.
-        public float Threshold = 0.80f;
+        // v0.1.11 balance pass: threshold 0.80 -> 0.95 and
+        // intensity down, so only true highlights (sun disc,
+        // reactor, flame cores) bloom instead of every lamp
+        // blowing out against a near-black cave.
+        public float Threshold = 0.95f;
         public float SoftKnee = 0.55f;
-        public float BloomIntensity = 0.55f;
-        // v0.1.9: 1.10 -> 1.25; v0.1.10: -> 1.35 (his project
-        // is Gamma colour space; cave still read dark in shot).
-        // ACES shoulder keeps shaft/emissive highlights in check.
-        public float Exposure = 1.35f;
+        public float BloomIntensity = 0.45f;
+        // v0.1.9: 1.10 -> 1.25; v0.1.10: -> 1.35; v0.1.11:
+        // -> 1.28, slightly down because the ambient/sconce
+        // lift does the cave work now and the shaft/sun patch
+        // must not double-lift into blowout.
+        public float Exposure = 1.28f;
         public float Saturation = 1.08f;
         public float Contrast = 1.05f;
         public float Vignette = 0.28f;
         public int Levels = 4;        // F2 tier sets 3 / 4 / 5
         public bool Fxaa = true;
 
+        // God rays (v0.1.11), driven by DayNight.cs.
+        public Vector3 SunDirection =
+            new Vector3(-0.355f, 0.743f, 0.567f);
+        public Color SunTint = new Color(1f, 0.93f, 0.78f);
+        public float SunVisibility = 1f; // elevation fade 0..1
+        public int ShaftSamples = 48;    // F2: 24 / 48 / 64
+
         private Material _material;
+        private Camera _camera;
         private bool _failed;
 
         private void Awake()
@@ -57,6 +74,7 @@ namespace IronManGame
             _material.hideFlags = HideFlags.HideAndDontSave;
 
             Camera cam = GetComponent<Camera>();
+            _camera = cam;
             if (cam != null)
             {
                 // HDR target so emissive values above 1 survive
@@ -133,8 +151,57 @@ namespace IronManGame
                 Graphics.Blit(chain[i], chain[i - 1], _material, 2);
             }
 
-            // Composite + grade (pass 3).
+            // God rays (pass 4) at half res: radial blur of the
+            // bright-pass occlusion mask toward the sun's screen
+            // position. Skipped entirely when the sun is behind
+            // the camera, far off-screen, or below the horizon
+            // (SunVisibility from DayNight).
+            RenderTexture shaft = null;
+            float shaftIntensity = 0f;
+            if (_camera != null && SunVisibility > 0.001f)
+            {
+                Vector3 sunDir = SunDirection.normalized;
+                float facing = Vector3.Dot(
+                    _camera.transform.forward, sunDir);
+                Vector3 vp = _camera.WorldToViewportPoint(
+                    _camera.transform.position + sunDir * 100f);
+                if (vp.z > 0f && facing > -0.25f)
+                {
+                    // Fade as the sun leaves the frame so rays
+                    // don't pop when it crosses the edge.
+                    float edge = Mathf.Max(
+                        Mathf.Abs(vp.x - 0.5f),
+                        Mathf.Abs(vp.y - 0.5f));
+                    float edgeFade = 1f - Mathf.Clamp01(
+                        (edge - 0.65f) / 0.55f);
+                    shaftIntensity = SunVisibility * edgeFade
+                        * Mathf.Clamp01((facing + 0.25f) / 0.6f);
+                    if (shaftIntensity > 0.001f)
+                    {
+                        shaft = Temp(Mathf.Max(2, src.width / 2),
+                            Mathf.Max(2, src.height / 2));
+                        _material.SetVector("_SunScreenPos",
+                            new Vector4(vp.x, vp.y, 0f, 0f));
+                        _material.SetColor("_SunColor", SunTint);
+                        // x samples, y density, z decay,
+                        // w exposure (modest: added pre-ACES).
+                        _material.SetVector("_ShaftParams",
+                            new Vector4(ShaftSamples, 0.9f,
+                                0.96f, 0.5f));
+                        SetTexelSize(src);
+                        Graphics.Blit(src, shaft, _material, 4);
+                    }
+                    else shaftIntensity = 0f;
+                }
+            }
+
+            // Composite + grade (pass 3): scene + bloom + god
+            // rays, all pre-ACES so highlights roll off.
             _material.SetTexture("_BloomTex", chain[0]);
+            _material.SetTexture("_ShaftTex",
+                shaft != null ? shaft : chain[0]);
+            _material.SetFloat("_ShaftIntensity",
+                shaftIntensity);
             _material.SetFloat("_BloomIntensity", BloomIntensity);
             _material.SetFloat("_Exposure", Exposure);
             _material.SetFloat("_Saturation", Saturation);
@@ -149,6 +216,8 @@ namespace IronManGame
 
             for (int i = 0; i < chain.Count; i++)
                 RenderTexture.ReleaseTemporary(chain[i]);
+            if (shaft != null)
+                RenderTexture.ReleaseTemporary(shaft);
         }
     }
 }

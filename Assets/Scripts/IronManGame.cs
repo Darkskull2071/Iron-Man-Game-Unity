@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.10) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.11) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.10";
+        public const string Version = "0.1.11";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -408,11 +408,11 @@ namespace IronManGame
                 _forgeLight.intensity = 2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
                     + Mathf.Sin(Time.time * 23f + 1.3f) * 0.12f
                     + Random.Range(-0.06f, 0.06f);
-            // Wall sconces (v0.1.8, base 1.0 -> 1.15 in v0.1.9):
-            // gentle per-light flicker, phase-offset so they
-            // never pulse in unison.
+            // Wall sconces (base 1.15 -> 1.70 in v0.1.11 so
+            // pools overlap walls/floor): gentle per-light
+            // flicker, phase-offset so they never pulse in unison.
             for (int i = 0; i < _wallLights.Count; i++)
-                _wallLights[i].intensity = 1.15f
+                _wallLights[i].intensity = 1.70f
                     + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
                     + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
             // Pickup bob/spin (also behind the title screen).
@@ -1172,8 +1172,11 @@ namespace IronManGame
             {
                 _postFx.Levels = _qualityLevel == 0 ? 3
                     : _qualityLevel == 2 ? 5 : 4;
-                _postFx.BloomIntensity = _qualityLevel == 0 ? 0.45f
-                    : _qualityLevel == 2 ? 0.60f : 0.55f;
+                _postFx.BloomIntensity = _qualityLevel == 0 ? 0.38f
+                    : _qualityLevel == 2 ? 0.50f : 0.45f;
+                // God-ray radial-blur samples by tier.
+                _postFx.ShaftSamples = _qualityLevel == 0 ? 24
+                    : _qualityLevel == 2 ? 64 : 48;
                 _postFx.Fxaa = true;
             }
             // Wall sconces (v0.1.8): Low runs half of them (bulbs
@@ -1183,7 +1186,8 @@ namespace IronManGame
             for (int i = 0; i < _wallLights.Count; i++)
                 _wallLights[i].enabled =
                     _qualityLevel > 0 || i % 2 == 0;
-            // GPU forge fire (v0.1.9): 512 / 2048 / 4096
+            // GPU forge fire: 768 / 3072 / 6144 (v0.1.11: more,
+            // smaller particles so flames read as tongues)
             // particles by tier; no-op on the CPU fallback.
             if (_gpuFire != null)
                 _gpuFire.SetQuality(_qualityLevel);

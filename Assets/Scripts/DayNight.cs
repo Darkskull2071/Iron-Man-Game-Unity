@@ -143,25 +143,27 @@ namespace IronManGame
                     14f * dayFactor);
             }
 
-            // Ambient: v0.1.9 bright day values, warm dusk,
-            // blue night floor so the cave/valley never go
-            // pitch black (sconces + forge carry the cave).
+            // Ambient: v0.1.11 balance pass — day values up
+            // ~45% (Tucker's v0.1.10 video: cave near-black
+            // away from the shaft, props floating in void),
+            // warm dusk, blue night floor up only slightly so
+            // night stays clearly darker than day.
             RenderSettings.ambientSkyColor = Palette(
-                new Color(0.10f, 0.13f, 0.20f),
-                new Color(0.42f, 0.44f, 0.48f),
-                new Color(0.45f, 0.32f, 0.26f),
+                new Color(0.13f, 0.16f, 0.24f),
+                new Color(0.62f, 0.64f, 0.68f),
+                new Color(0.58f, 0.42f, 0.34f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientEquatorColor = Palette(
-                new Color(0.08f, 0.09f, 0.13f),
-                new Color(0.39f, 0.35f, 0.30f),
-                new Color(0.42f, 0.30f, 0.22f),
+                new Color(0.10f, 0.11f, 0.16f),
+                new Color(0.58f, 0.52f, 0.44f),
+                new Color(0.55f, 0.40f, 0.30f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientGroundColor = Palette(
-                new Color(0.05f, 0.05f, 0.07f),
-                new Color(0.23f, 0.20f, 0.16f),
-                new Color(0.26f, 0.18f, 0.13f),
+                new Color(0.07f, 0.07f, 0.10f),
+                new Color(0.38f, 0.34f, 0.28f),
+                new Color(0.34f, 0.24f, 0.18f),
                 dayFactor, sunsetFactor);
-            RenderSettings.ambientIntensity = 1.12f;
+            RenderSettings.ambientIntensity = 1.25f;
             RenderSettings.fogColor = horizon * 0.92f;
             RenderSettings.fogDensity = Mathf.Lerp(
                 0.005f, 0.0038f, dayFactor);
@@ -196,6 +198,17 @@ namespace IronManGame
             {
                 _sunSpot.color = shaftColor;
                 _sunSpot.intensity = 1.1f * shaftFactor;
+            }
+            // Real god rays (v0.1.11): PostFX radial-blurs the
+            // bright sky/sun toward this direction. Visibility
+            // fades in from just below the horizon so sunset
+            // rays still rake through the crack, gone at night.
+            if (_postFx != null)
+            {
+                _postFx.SunDirection = sunDir;
+                _postFx.SunTint = shaftColor;
+                _postFx.SunVisibility =
+                    SStep(-0.03f, 0.18f, elevSin);
             }
         }
     }

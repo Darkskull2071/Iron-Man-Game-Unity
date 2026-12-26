@@ -7,8 +7,10 @@ Shader "IronMan/PostFX"
     //   1 = 13-tap downsample
     //   2 = tent upsample (additive, accumulates into the
     //       larger level so every scale contributes)
-    //   3 = composite: scene + bloom, ACES filmic tonemap,
-    //       saturation/contrast, vignette, light FXAA
+    //   3 = composite: scene + bloom + god rays, ACES filmic
+    //       tonemap, saturation/contrast, vignette, light FXAA
+    //   4 = god rays (v0.1.11): bright-pass occlusion mask +
+    //       radial blur toward the sun screen position
     // Lives in Resources so code can load it in editor and build.
     Properties
     {
@@ -157,6 +159,8 @@ Shader "IronMan/PostFX"
             #pragma fragment fragComposite
 
             sampler2D _BloomTex;
+            sampler2D _ShaftTex;
+            float _ShaftIntensity;
             float _BloomIntensity;
             float _Exposure;
             float _Saturation;
@@ -226,7 +230,9 @@ Shader "IronMan/PostFX"
                 if (_IsLinear < 0.5)
                     bloom = pow(max(bloom, 0.0), 2.2);
 
-                float3 color = scene + bloom * _BloomIntensity;
+                float3 shafts = tex2D(_ShaftTex, uv).rgb;
+                float3 color = scene + bloom * _BloomIntensity
+                    + shafts * _ShaftIntensity;
 
                 // Subtle warm film tint, then ACES.
                 color *= float3(1.02, 1.0, 0.97) * _Exposure;
@@ -247,6 +253,58 @@ Shader "IronMan/PostFX"
                 if (_IsLinear < 0.5)
                     color = pow(color, 1.0 / 2.2);
                 return fixed4(color, 1.0);
+            }
+            ENDCG
+        }
+        // ---- Pass 4: god rays (v0.1.11) ----------------------
+        // Screen-space volumetric light scattering: each pixel
+        // marches toward the sun's screen position accumulating
+        // only bright (sky/sun) samples; dark rock contributes
+        // nothing, so the crack edges carve real rays out of
+        // the light coming through them.
+        Pass
+        {
+            CGPROGRAM
+            #pragma vertex vert
+            #pragma fragment fragShafts
+
+            float4 _SunScreenPos; // xy = sun uv
+            float4 _SunColor;
+            // x = samples, y = density, z = decay, w = exposure
+            float4 _ShaftParams;
+
+            float3 OcclusionSample(float2 uv)
+            {
+                float3 c = tex2D(_MainTex, uv).rgb;
+                float lum = Luminance(c);
+                // Sky through the crack and the sun disc pass;
+                // cave rock, floor and props occlude. Threshold
+                // sits above lamp/fire glow so only daylight
+                // sources streak.
+                float mask = smoothstep(0.55, 1.25, lum);
+                return min(c, 1.5) * mask;
+            }
+
+            fixed4 fragShafts(v2f i) : SV_Target
+            {
+                float2 delta = (i.uv - _SunScreenPos.xy)
+                    * (_ShaftParams.y / _ShaftParams.x);
+                float2 pos = i.uv;
+                float illumination = 1.0;
+                float3 accum = float3(0.0, 0.0, 0.0);
+                // Constant bound for D3D11; uniform breaks early
+                // on lower F2 tiers.
+                for (int s = 0; s < 64; s++)
+                {
+                    if (s >= (int)_ShaftParams.x) break;
+                    pos -= delta;
+                    accum += OcclusionSample(pos)
+                        * illumination;
+                    illumination *= _ShaftParams.z;
+                }
+                accum *= _ShaftParams.w / _ShaftParams.x
+                    * 24.0;
+                return fixed4(accum * _SunColor.rgb, 1.0);
             }
             ENDCG
         }

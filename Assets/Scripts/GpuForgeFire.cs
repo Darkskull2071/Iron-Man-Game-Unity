@@ -13,7 +13,10 @@ namespace IronManGame
     /// straight from the same buffer. The CPU sets three
     /// uniforms and dispatches once per frame.
     ///
-    /// Counts by F2 tier: Low 512, Medium 2048, High 4096.
+    /// Counts by F2 tier: Low 768, Medium 3072, High 6144
+    /// (v0.1.11: count up, particle size halved in the
+    /// compute shader — 2048 big additive billboards stacked
+    /// into an overexposed white egg).
     ///
     /// Fallback contract: Initialize() returns false (no compute
     /// support, shader/compute failed to load, any exception)
@@ -84,7 +87,7 @@ namespace IronManGame
                 _material.hideFlags = HideFlags.HideAndDontSave;
                 _material.renderQueue = 3000; // before the shaft
                 _quad = BuildQuad();
-                SetCount(2048); // Medium; ApplyQuality adjusts
+                SetCount(3072); // Medium; ApplyQuality adjusts
                 _active = true;
                 return true;
             }
@@ -100,8 +103,8 @@ namespace IronManGame
         public void SetQuality(int qualityLevel)
         {
             if (!_active) return;
-            int count = qualityLevel == 0 ? 512
-                : qualityLevel == 2 ? 4096 : 2048;
+            int count = qualityLevel == 0 ? 768
+                : qualityLevel == 2 ? 6144 : 3072;
             if (count != _count)
                 SetCount(count);
         }

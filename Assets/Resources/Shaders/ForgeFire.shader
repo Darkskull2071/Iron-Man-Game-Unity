@@ -93,7 +93,7 @@ Shader "IronMan/ForgeFire"
                     float fade = smoothstep(0.0, 0.08, t)
                         * (1.0 - smoothstep(0.7, 1.0, t));
                     color = float4(
-                        float3(1.0, 0.60, 0.16) * 2.6 * flicker,
+                        float3(1.0, 0.60, 0.16) * 1.9 * flicker,
                         fade);
                 }
                 else
@@ -106,15 +106,20 @@ Shader "IronMan/ForgeFire"
                     size = p.size * grow * shrink;
                     stretch = 1.55;
                     lift = size * 0.45;
-                    float3 hot = float3(1.0, 0.86, 0.46) * 2.15;
-                    float3 mid = float3(1.0, 0.42, 0.08) * 1.55;
-                    float3 cool = float3(0.52, 0.07, 0.01) * 0.95;
+                    // v0.1.11: cooler ramp — orange/red dominate,
+                    // pale yellow only at the very base (t<0.2).
+                    // Peak HDR 2.15 -> 1.55 so additive stacking
+                    // of thousands of tongues stops clipping to
+                    // a white egg under bloom.
+                    float3 hot = float3(1.0, 0.72, 0.28) * 1.55;
+                    float3 mid = float3(1.0, 0.38, 0.06) * 1.15;
+                    float3 cool = float3(0.52, 0.07, 0.01) * 0.75;
                     float3 rgb = lerp(hot, mid,
-                        smoothstep(0.05, 0.45, t));
+                        smoothstep(0.02, 0.28, t));
                     rgb = lerp(rgb, cool,
-                        smoothstep(0.45, 1.0, t));
+                        smoothstep(0.35, 1.0, t));
                     float fade = smoothstep(0.0, 0.10, t)
-                        * (1.0 - smoothstep(0.62, 1.0, t));
+                        * (1.0 - smoothstep(0.55, 1.0, t));
                     color = float4(rgb, fade);
                 }
 
@@ -172,8 +177,8 @@ Shader "IronMan/ForgeFire"
                         i.uv * float2(5.0, 7.0)
                         + float2(i.seed * 37.0,
                             i.seed * 17.0 - _Time.y * 2.6));
-                    float erode = 0.55 + 0.65 * noise;
-                    alpha = body * body * erode;
+                    float erode = 0.38 + 0.62 * noise;
+                    alpha = body * body * body * erode;
                 }
                 float a = alpha * i.color.a * _Intensity;
                 // Additive: rgb carries the energy, alpha unused

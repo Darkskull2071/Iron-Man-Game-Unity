@@ -82,10 +82,10 @@ Particle Respawn(uint id, bool stagger)
             rz * _EmitterHalf.z);
         p.velocity = float3(
             (Hash(id, 5u) - 0.5) * 0.18,
-            0.85 + Hash(id, 6u) * 0.65,
+            0.75 + Hash(id, 6u) * 0.55,
             (Hash(id, 7u) - 0.5) * 0.18);
-        p.maxLife = 0.7 + Hash(id, 8u) * 0.9;
-        p.size = 0.30 + Hash(id, 9u) * 0.32;
+        p.maxLife = 0.6 + Hash(id, 8u) * 0.75;
+        p.size = 0.15 + Hash(id, 9u) * 0.17; // v0.1.11: halved
     }
     p.life = p.maxLife;
     if (stagger)
