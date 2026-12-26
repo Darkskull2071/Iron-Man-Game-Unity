@@ -9,6 +9,20 @@ PlayerSettings:
   productName: Iron Man Game
   defaultScreenWidth: 1920
   defaultScreenHeight: 1080
+  defaultScreenWidthWeb: 1280
+  defaultScreenHeightWeb: 720
   m_ActiveColorSpace: 1
-  bundleVersion: 0.1.16
-  m_ActiveInputHandler: 0
+  bundleVersion: 0.1.17
+  m_ActiveInputHandler: 2
+  runInBackground: 1
+  captureSingleScreen: 0
+  displayResolutionDialog: 0
+  resizableWindow: 1
+  useMacAppStoreValidation: 0
+  macAppStoreCategory: public.app-category.games
+  fullscreenMode: 1
+  defaultIsFullScreen: 1
+  defaultIsNativeResolution: 1
+  hideHomeButton: 0
+  submitAnalytics: 0
+  usePlayerLog: 1

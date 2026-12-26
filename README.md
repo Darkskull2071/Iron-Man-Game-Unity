@@ -1,4 +1,18 @@
-# Iron Man Game — Unity Port v0.1.16
+# Iron Man Game — Unity Port v0.1.17
+
+## v0.1.17
+
+**Hotfix: input handling.** The minimal ProjectSettings.asset
+shipped in v0.1.16 let Unity default active Input handling to
+the Input System package, but the game reads legacy
+UnityEngine.Input — Console flooded with InvalidOperationException
+and controls were dead. Now `m_ActiveInputHandler: 2` (Both:
+legacy Input + Input System package, which HDRP depends on),
+enforced on editor load by Assets/Editor/LinearColorSpace.cs
+via SerializedObject (no public PlayerSettings setter exists).
+ProjectSettings also explicit now: product/company name,
+1920x1080, fullscreen, run in background. Unity may ask to
+restart the editor after the input-handler change — say yes.
 
 ## v0.1.16
 
