@@ -1,4 +1,21 @@
-# Iron Man Game — Unity Port v0.1.13
+# Iron Man Game — Unity Port v0.1.14
+
+## v0.1.14
+
+**Hotfix: HDRP exposure/lighting.** First HDRP run on the Ally
+was essentially black (only particles visible): fixed exposure
+EV 9.5 plus dim physical lights (sun 15,000 lux, sconces ~94 cd)
+is far too dark for a cave. Now: automatic exposure clamped
+EV 3.5–11 (fixed fallback EV 6.5), sun 90,000 lux, moon 900,
+point-light scale 55 → 300 cd per authored unit (sconces
+~510 cd), crack spot 6,000 cd, flashlight 2,500 cd, slate
+ambient scaled up ~5x, indirect multiplier 1.8. Camera volume
+layer mask forced to Everything so the global Volume cannot be
+ignored. Reflection misses in HDRP setup are now logged to the
+Console by name, and any missing-script components are logged
+with their GameObject names (scene GUIDs verified: Main.unity
+only references IronManGame, matching its .meta). Built-in
+fallback path unchanged.
 
 ## v0.1.13
 

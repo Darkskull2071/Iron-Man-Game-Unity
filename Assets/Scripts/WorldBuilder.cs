@@ -769,7 +769,7 @@ namespace IronManGame
             _sun = sun;
             sun.type = LightType.Directional;
             sun.color = new Color(1f, 0.95f, 0.86f);
-            sun.intensity = HdrpActive ? 15000f : 1.55f;
+            sun.intensity = HdrpActive ? 90000f : 1.55f;
             HdrpLightVolumetrics(sun, 1f);
             // Soft directional shadows (v0.1.5): PCF soft edges on
             // the roof-crack shaft, pillars, player and trees.
@@ -881,7 +881,7 @@ namespace IronManGame
             _flashlight = flashGo.AddComponent<Light>();
             _flashlight.type = LightType.Spot;
             _flashlight.color = new Color(1f, 0.93f, 0.80f);
-            _flashlight.intensity = HdrpActive ? 450f : 1.7f;
+            _flashlight.intensity = HdrpActive ? 2500f : 1.7f;
             _flashlight.range = 26f;
             _flashlight.spotAngle = 52f;
             _flashlight.shadows = LightShadows.None;
@@ -1145,7 +1145,7 @@ namespace IronManGame
             var spot = spotGo.AddComponent<Light>();
             spot.type = LightType.Spot;
             spot.color = new Color(1f, 0.93f, 0.78f);
-            spot.intensity = HdrpActive ? 900f : 1.35f;
+            spot.intensity = HdrpActive ? 6000f : 1.35f;
             HdrpLightVolumetrics(spot, 1.2f);
             spot.range = 16f;
             spot.spotAngle = 38f;

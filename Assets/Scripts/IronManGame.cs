@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.13) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.14) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.13";
+        public const string Version = "0.1.14";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -176,6 +176,7 @@ namespace IronManGame
             BuildReflectionProbe();
             BuildUi();
             ApplyQuality();
+            LogMissingScripts(); // v0.1.14 diagnostic
             UpdateDayNight(0f); // title screen at 10:00 sharp
             EquipSuit(0, silent: true);
             SetState(State.Title);

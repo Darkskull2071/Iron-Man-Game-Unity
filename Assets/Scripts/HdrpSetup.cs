@@ -42,7 +42,7 @@ namespace IronManGame
 
         /// <summary>Built-in point intensity -> HDRP candela.</summary>
         public static float PointLightScale =>
-            HdrpActive ? 55f : 1f;
+            HdrpActive ? 300f : 1f;
 
         private const string HdrpAsm =
             "Unity.RenderPipelines.HighDefinition.Runtime";
@@ -51,6 +51,12 @@ namespace IronManGame
 
         private object _hdrpVolumeProfile;
         private Component _hdrpVolume;
+        // v0.1.14 diagnostics: every reflection set that misses
+        // is collected and logged once, so a screenshot of the
+        // Console tells us exactly which HDRP field names are
+        // wrong instead of silently leaving black defaults.
+        private static readonly System.Collections.Generic.List<string>
+            _hdrpMisses = new System.Collections.Generic.List<string>();
 
         private static Type FindType(string fullName, string asm)
         {
@@ -65,10 +71,14 @@ namespace IronManGame
             return null;
         }
 
-        private static void SetMember(object obj, string name,
+        private static bool SetMember(object obj, string name,
             object value)
         {
-            if (obj == null) return;
+            if (obj == null)
+            {
+                _hdrpMisses.Add(name + " (null target)");
+                return false;
+            }
             try
             {
                 Type t = obj.GetType();
@@ -78,16 +88,25 @@ namespace IronManGame
                 if (f != null)
                 {
                     f.SetValue(obj, ConvertValue(value, f.FieldType));
-                    return;
+                    return true;
                 }
                 PropertyInfo p = t.GetProperty(name,
                     BindingFlags.Public | BindingFlags.NonPublic
                     | BindingFlags.Instance);
                 if (p != null && p.CanWrite)
+                {
                     p.SetValue(obj,
                         ConvertValue(value, p.PropertyType), null);
+                    return true;
+                }
+                _hdrpMisses.Add(obj.GetType().Name + "." + name);
             }
-            catch (Exception) { /* best effort, documented */ }
+            catch (Exception e)
+            {
+                _hdrpMisses.Add(obj.GetType().Name + "." + name
+                    + " (" + e.GetType().Name + ")");
+            }
+            return false;
         }
 
         private static object ConvertValue(object value, Type target)
@@ -231,9 +250,12 @@ namespace IronManGame
                 if (volumeType == null || profileType == null)
                     return;
                 var go = new GameObject("HDRP Global Volume");
+                go.layer = 0; // Default: camera volume mask covers it
                 _hdrpVolume = go.AddComponent(volumeType);
                 SetMember(_hdrpVolume, "isGlobal", true);
                 SetMember(_hdrpVolume, "priority", 1f);
+                SetMember(_hdrpVolume, "weight", 1f);
+                SetMember(_hdrpVolume, "blendDistance", 0f);
                 object profile = ScriptableObject
                     .CreateInstance(profileType);
                 profileType.GetField("name")?.SetValue(profile,
@@ -250,8 +272,12 @@ namespace IronManGame
                 SetParam(env, "skyType", 2);
                 SetParam(env, "cloudType", 1); // volumetric clouds
                 SetParam(env, "ambientMode", 1); // static ambient
+                // #101824 family, scaled ~5x: in HDRP physical
+                // units the raw hex is effectively black (v0.1.14
+                // black-cave hotfix). Still cool slate vs warm
+                // sconces, just visible.
                 SetParam(env, "staticAmbientColor",
-                    new Color(0.063f, 0.094f, 0.141f)); // #101824
+                    new Color(0.30f, 0.42f, 0.62f));
                 object sky = AddOverride(profile,
                     hd + "PhysicallyBasedSky");
                 SetParam(sky, "aerosolDensity", 0.6f);
@@ -272,8 +298,17 @@ namespace IronManGame
 
                 object exposure = AddOverride(profile,
                     hd + "Exposure");
-                SetParam(exposure, "mode", 0); // fixed
-                SetParam(exposure, "fixedExposure", 9.5f);
+                // v0.1.14: fixed EV 9.5 was far too dark for a
+                // cave lit by candela-scale points (EV 9.5 is a
+                // bright interior; lower EV = brighter). Automatic
+                // exposure clamped EV 3.5..11 adapts cave<->valley;
+                // fixedExposure 6.5 is the fallback if the mode
+                // field name ever misses.
+                SetParam(exposure, "mode", 1); // automatic
+                SetParam(exposure, "fixedExposure", 6.5f);
+                SetParam(exposure, "limitMin", 3.5f);
+                SetParam(exposure, "limitMax", 11f);
+                SetParam(exposure, "compensation", 0.5f);
 
                 object tonemap = AddOverride(profile,
                     hd + "Tonemapping");
@@ -293,7 +328,7 @@ namespace IronManGame
 
                 object color = AddOverride(profile,
                     hd + "ColorAdjustments");
-                SetParam(color, "postExposure", 0.15f);
+                SetParam(color, "postExposure", 0.35f);
                 SetParam(color, "contrast", -4f);
                 SetParam(color, "saturation", 2f);
 
@@ -305,9 +340,15 @@ namespace IronManGame
                 object indirect = AddOverride(profile,
                     hd + "IndirectLightingController");
                 SetParam(indirect, "indirectDiffuseLightingMultiplier",
-                    1.25f);
+                    1.8f);
                 SetParam(indirect, "reflectionLightingMultiplier",
-                    1.1f);
+                    1.4f);
+                if (_hdrpMisses.Count > 0)
+                    Debug.LogWarning("HDRP reflection misses ("
+                        + _hdrpMisses.Count + "): "
+                        + string.Join(", ", _hdrpMisses));
+                else
+                    Debug.Log("HDRP volume: all overrides applied.");
             }
             catch (Exception e)
             {
@@ -321,7 +362,11 @@ namespace IronManGame
             try
             {
                 Type t = FindType(typeName, HdrpAsm);
-                if (t == null) return null;
+                if (t == null)
+                {
+                    _hdrpMisses.Add("type not found: " + typeName);
+                    return null;
+                }
                 MethodInfo add = profile.GetType().GetMethod("Add",
                     new[] { typeof(Type), typeof(bool) });
                 if (add != null)
@@ -332,7 +377,11 @@ namespace IronManGame
                 if (add != null)
                     return add.Invoke(profile, new object[] { t });
             }
-            catch (Exception) { }
+            catch (Exception e)
+            {
+                _hdrpMisses.Add("AddOverride " + typeName
+                    + " (" + e.GetType().Name + ")");
+            }
             return null;
         }
 
@@ -341,14 +390,28 @@ namespace IronManGame
         private static void SetParam(object component, string name,
             object value)
         {
-            if (component == null) return;
+            if (component == null)
+            {
+                _hdrpMisses.Add(name + " (override missing)");
+                return;
+            }
             try
             {
                 FieldInfo f = component.GetType().GetField(name,
                     BindingFlags.Public | BindingFlags.Instance);
-                if (f == null) return;
+                if (f == null)
+                {
+                    _hdrpMisses.Add(component.GetType().Name
+                        + "." + name);
+                    return;
+                }
                 object param = f.GetValue(component);
-                if (param == null) return;
+                if (param == null)
+                {
+                    _hdrpMisses.Add(component.GetType().Name
+                        + "." + name + " (null param)");
+                    return;
+                }
                 SetMember(param, "overrideState", true);
                 FieldInfo vf = param.GetType().GetField("value",
                     BindingFlags.Public | BindingFlags.Instance);
@@ -358,7 +421,11 @@ namespace IronManGame
                 else
                     SetMember(param, "value", value);
             }
-            catch (Exception) { }
+            catch (Exception e)
+            {
+                _hdrpMisses.Add(component.GetType().Name + "."
+                    + name + " (" + e.GetType().Name + ")");
+            }
         }
 
         /// <summary>Local volumetric fog in the sun shaft
@@ -426,6 +493,32 @@ namespace IronManGame
             catch (Exception) { }
         }
 
+        /// <summary>v0.1.14 diagnostic: the Console showed 18x
+        /// "referenced script (Unknown) is missing" with HDRP
+        /// active. The scene itself only references IronManGame
+        /// (GUID verified against its .meta), so log the names
+        /// of any runtime objects carrying a null component —
+        /// next screenshot then identifies them exactly.</summary>
+        private void LogMissingScripts()
+        {
+            try
+            {
+                var names = new System.Collections.Generic
+                    .List<string>();
+                foreach (GameObject go in
+                    FindObjectsOfType<GameObject>())
+                {
+                    foreach (Component c in
+                        go.GetComponents<Component>())
+                        if (c == null) names.Add(go.name);
+                }
+                if (names.Count > 0)
+                    Debug.LogWarning("Missing-script components on: "
+                        + string.Join(", ", names));
+            }
+            catch (Exception) { }
+        }
+
         /// <summary>Camera AA in HDRP: TAA Medium/High, FXAA Low
         /// (MSAA off in the asset for Ally perf).</summary>
         private void HdrpCameraAa(int qualityLevel)
@@ -442,6 +535,12 @@ namespace IronManGame
                 // AntialiasingMode: None 0, FXAA 1, TAA 2, SMAA 3
                 SetMember(data, "antialiasing",
                     qualityLevel == 0 ? 1 : 2);
+                // v0.1.14: make sure the camera actually sees the
+                // global Volume (layer-mask mismatch = volume
+                // ignored = default/black HDRP look).
+                SetMember(data, "volumeLayerMask", ~0);
+                SetMember(data, "volumeAnchor",
+                    _camera.transform);
             }
             catch (Exception) { }
         }

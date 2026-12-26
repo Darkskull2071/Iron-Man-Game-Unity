@@ -115,7 +115,7 @@ namespace IronManGame
                         Quaternion.LookRotation(-sunDir);
                     _sun.color = sunColor;
                     // HDRP lux vs built-in unitless (v0.1.12).
-                    _sun.intensity = (HdrpActive ? 15000f : 1.55f)
+                    _sun.intensity = (HdrpActive ? 90000f : 1.55f)
                         * SStep(-0.02f, 0.22f, elevSin);
                 }
                 else
@@ -123,7 +123,7 @@ namespace IronManGame
                     _sun.transform.rotation =
                         Quaternion.LookRotation(-moonDir);
                     _sun.color = new Color(0.55f, 0.65f, 0.90f);
-                    _sun.intensity = (HdrpActive ? 260f : 0.38f)
+                    _sun.intensity = (HdrpActive ? 900f : 0.38f)
                         * SStep(0.02f, 0.25f,
                             Mathf.Sin(moonRad));
                 }
@@ -203,7 +203,7 @@ namespace IronManGame
             if (_sunSpot != null)
             {
                 _sunSpot.color = shaftColor;
-                _sunSpot.intensity = (HdrpActive ? 900f : 1.35f)
+                _sunSpot.intensity = (HdrpActive ? 6000f : 1.35f)
                     * shaftFactor;
             }
             // Real god rays (v0.1.11): PostFX radial-blurs the
