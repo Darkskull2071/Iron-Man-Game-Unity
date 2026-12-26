@@ -512,13 +512,22 @@ namespace IronManGame
             sunGo.transform.rotation = Quaternion.LookRotation(
                 new Vector3(0.355f, -0.743f, -0.567f).normalized);
             var sun = sunGo.AddComponent<Light>();
+            _sun = sun;
             sun.type = LightType.Directional;
             sun.color = new Color(1f, 0.95f, 0.86f);
             sun.intensity = 1.55f;
+            // Soft directional shadows (v0.1.5): PCF soft edges on
+            // the roof-crack shaft, pillars, player and trees.
+            // Map size / cascades / distance are per F2 tier in
+            // ApplyQuality(). Bias values are tuned for the
+            // normal-mapped rock: enough normal bias to stop acne
+            // at grazing angles, not so much that feet/pillars
+            // peter-pan off the floor.
             sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = 0.92f;
-            sun.shadowBias = 0.04f;
-            sun.shadowNormalBias = 0.5f;
+            sun.shadowStrength = 0.95f;
+            sun.shadowBias = 0.05f;
+            sun.shadowNormalBias = 0.55f;
+            sun.shadowNearPlane = 0.2f;
 
             // Sky + ambient fill. The ambient is what keeps the cave
             // readable (the Godot v0.1.8 lesson: sun shadows alone
@@ -754,7 +763,9 @@ namespace IronManGame
                     Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
                     pointDown: false);
                 Sphere(w, p, 0.14f,
-                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.4f));
+                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.4f))
+                    .GetComponent<Renderer>().shadowCastingMode =
+                    ShadowCastingMode.Off; // glowing bulb casts nothing
                 PointLight(w, p + Vector3.down * 0.3f,
                     new Color(1f, 0.82f, 0.55f), 1.15f, 11f);
             }
@@ -809,7 +820,9 @@ namespace IronManGame
             Box(w, new Vector3(0f, 4.62f, -13.1f), new Vector3(0.5f, 0.28f, 0.22f),
                 Mat(new Color(0.16f, 0.16f, 0.18f), 0.6f, 0.6f));
             Sphere(w, new Vector3(0f, 4.62f, -12.95f), 0.09f,
-                Mat(new Color(1f, 0.25f, 0.15f), 0.3f, 0f, 2.2f));
+                Mat(new Color(1f, 0.25f, 0.15f), 0.3f, 0f, 2.2f))
+                .GetComponent<Renderer>().shadowCastingMode =
+                ShadowCastingMode.Off; // warning lamp lens
             _doorAlarmLight = PointLight(w, new Vector3(0f, 4.6f, -12.6f),
                 new Color(1f, 0.3f, 0.18f), 0f, 8f);
         }
@@ -957,7 +970,9 @@ namespace IronManGame
                 Cylinder(w, new Vector3(0f, 6.45f, z), 0.02f, 1.1f,
                     Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
                 Sphere(w, new Vector3(0f, 5.8f, z), 0.13f,
-                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 3.2f));
+                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 3.2f))
+                    .GetComponent<Renderer>().shadowCastingMode =
+                    ShadowCastingMode.Off; // glowing bulb
                 _tunnelLamps.Add(PointLight(w, new Vector3(0f, 5.4f, z),
                     new Color(1f, 0.78f, 0.5f), 1.1f, 10f));
             }
@@ -1002,10 +1017,13 @@ namespace IronManGame
             })
             {
                 float h = Random.Range(34f, 52f);
+                // Backdrop only: never cast (far outside shadow range).
                 Cone(w, mp + Vector3.up * (h * 0.5f), h * 0.62f, h, mtn,
-                    pointDown: false);
+                    pointDown: false).GetComponent<Renderer>()
+                    .shadowCastingMode = ShadowCastingMode.Off;
                 Cone(w, mp + Vector3.up * (h * 0.88f), h * 0.16f, h * 0.26f,
-                    snow, pointDown: false);
+                    snow, pointDown: false).GetComponent<Renderer>()
+                    .shadowCastingMode = ShadowCastingMode.Off;
             }
             Material cloudMat = Mat(new Color(0.96f, 0.97f, 1f), 1f);
             for (int i = 0; i < 9; i++)
@@ -1056,9 +1074,13 @@ namespace IronManGame
                     Random.Range(-106f, -38f)), Random.Range(0.4f, 1.5f),
                     i % 2 == 0 ? rock : rockDark, 0.75f, castShadow: true);
             for (int i = 0; i < 220; i++)
+                // Grass tufts receive but don't cast (220 tiny
+                // casters = shadow noise + wasted map renders).
                 Cone(w, new Vector3(Random.Range(-44f, 44f), 0.22f,
                     Random.Range(-110f, -36f)), 0.16f, Random.Range(0.35f, 0.65f),
-                    i % 2 == 0 ? pine : pine2, pointDown: false);
+                    i % 2 == 0 ? pine : pine2, pointDown: false)
+                    .GetComponent<Renderer>().shadowCastingMode =
+                    ShadowCastingMode.Off;
         }
 
         private void BuildWorkshop()
@@ -1295,7 +1317,9 @@ namespace IronManGame
                 0.7f, 15f, TransparentMat(new Color(0.55f, 0.90f, 1f, 0.30f)));
             beam.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             Sphere(_world, new Vector3(0f, 15.4f, -100f), 0.8f,
-                Mat(new Color(0.75f, 0.95f, 1f), 0.2f, 0f, 3.2f));
+                Mat(new Color(0.75f, 0.95f, 1f), 0.2f, 0f, 3.2f))
+                .GetComponent<Renderer>().shadowCastingMode =
+                ShadowCastingMode.Off; // beacon glow ball
             PointLight(_world, new Vector3(0f, 3f, -100f),
                 new Color(0.55f, 0.85f, 1f), 1.6f, 17f);
             MakeParticles(_world, new Vector3(0f, 0.6f, -100f),

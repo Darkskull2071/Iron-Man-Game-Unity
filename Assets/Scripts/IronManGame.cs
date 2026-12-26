@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.4) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.5) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.4";
+        public const string Version = "0.1.5";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -124,6 +124,7 @@ namespace IronManGame
         private GameObject _suitFrame;
         private readonly List<GameObject> _suitFrameParts = new List<GameObject>();
         private readonly GameObject[] _stands = new GameObject[4];
+        private Light _sun;
         private Light _forgeLight;
         private Light _flameLight;
         private Light _beamLight;
@@ -1067,29 +1068,71 @@ namespace IronManGame
             RefreshHud(force: true);
         }
 
+        // F2 quality tiers. Everything is set in code at runtime
+        // (startup = Medium, F2 cycles) so shadows look the same
+        // regardless of the editor's generated QualitySettings.
+        //
+        // Soft directional shadows (v0.1.5): the sun is
+        // LightShadows.Soft and every tier keeps
+        // ShadowQuality.All (soft PCF) -- Low drops resolution /
+        // distance instead of going hard-edged. Built-in RP soft
+        // shadows are PCF: the blur radius scales with shadow-map
+        // texel size, so a shorter shadowDistance + cascades keep
+        // the cave sun-patch edge soft but defined, while distant
+        // valley shadows get progressively softer. This is not
+        // contact-hardening; edges near the caster stay fairly
+        // crisp, which is what we want for the roof-crack shaft.
+        //
+        //   tier    map    dist  cascades  splits (of distance)
+        //   Low     1024   55m   2         0.15
+        //   Medium  2048   90m   4         0.07 / 0.20 / 0.47
+        //   High    4096   140m  4         0.05 / 0.15 / 0.35
+        //
+        // Medium covers cave + tunnel + most of the valley from
+        // any viewpoint (valley is ~110m deep) without wasting
+        // texels; High reaches the beacon from the tunnel mouth.
         private void ApplyQuality()
         {
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowProjection = ShadowProjection.StableFit;
+            // No baked lighting in this project, so shadowmask
+            // mode is moot; leave the editor default untouched.
+            int sunShadowMap;
             switch (_qualityLevel)
             {
-                case 0:
-                    QualitySettings.shadowDistance = 60f;
+                case 0: // Low: soft, just smaller + nearer
+                    QualitySettings.shadowDistance = 55f;
                     QualitySettings.shadowResolution = ShadowResolution.Low;
+                    QualitySettings.shadowCascades = 2;
+                    QualitySettings.shadowCascade2Split = 0.15f;
                     QualitySettings.pixelLightCount = 2;
                     QualitySettings.antiAliasing = 0;
+                    sunShadowMap = 1024;
                     break;
-                case 2:
-                    QualitySettings.shadowDistance = 160f;
-                    QualitySettings.shadowResolution = ShadowResolution.High;
+                case 2: // High
+                    QualitySettings.shadowDistance = 140f;
+                    QualitySettings.shadowResolution = ShadowResolution.VeryHigh;
+                    QualitySettings.shadowCascades = 4;
+                    QualitySettings.shadowCascade4Split =
+                        new Vector3(0.05f, 0.15f, 0.35f);
                     QualitySettings.pixelLightCount = 6;
                     QualitySettings.antiAliasing = 4;
+                    sunShadowMap = 4096;
                     break;
-                default:
-                    QualitySettings.shadowDistance = 110f;
-                    QualitySettings.shadowResolution = ShadowResolution.Medium;
+                default: // Medium (default, Ally 60fps target)
+                    QualitySettings.shadowDistance = 90f;
+                    QualitySettings.shadowResolution = ShadowResolution.High;
+                    QualitySettings.shadowCascades = 4;
+                    QualitySettings.shadowCascade4Split =
+                        new Vector3(0.07f, 0.20f, 0.47f);
                     QualitySettings.pixelLightCount = 4;
                     QualitySettings.antiAliasing = 2;
+                    sunShadowMap = 2048;
                     break;
             }
+            // Deterministic sun map size (shadowResolution alone is
+            // platform-relative). Cascades subdivide this map.
+            if (_sun != null) _sun.shadowCustomResolution = sunShadowMap;
         }
     }
 }

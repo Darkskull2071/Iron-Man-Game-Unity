@@ -1,4 +1,22 @@
-# Iron Man Game — Unity Port v0.1.4
+# Iron Man Game — Unity Port v0.1.5
+
+## v0.1.5
+
+**Soft directional shadows.** The sun's PCF soft shadows are now
+tuned deterministically in code per F2 tier instead of inheriting
+whatever the editor's QualitySettings happened to be: Low =
+1024 map / 55 m / 2 cascades, Medium (default) = 2048 / 90 m /
+4 cascades, High = 4096 / 140 m / 4 cascades, StableFit
+projection, soft edges on every tier (Low drops resolution, not
+softness). Bias is tuned for the normal-mapped rock (no acne, no
+peter-panning feet). Caster cleanup: mountains, grass tufts and
+glowing bulbs no longer cast; ceiling slabs, rim rocks, pillars,
+trees, workshop and your body still do, so the roof-crack sun
+patch keeps its dappled soft edge. Honest limit: built-in RP soft
+shadows are PCF, not contact-hardening — blur grows with distance
+from the camera cascade, near edges stay fairly defined.
+Delivered through the in-game updater: Play → UPDATE → stop Play
+→ Play again.
 
 ## v0.1.4
 
