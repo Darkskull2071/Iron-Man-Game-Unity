@@ -23,6 +23,20 @@ crisp and ungraded; the cave behind the title screen is
 graded. If the shader ever fails to load, PostFX disables
 itself and the game runs ungraded rather than black.
 
+**Updater reliability fix (still v0.1.7).** The title check
+kept saying "up to date" because raw.githubusercontent's CDN
+served a stale manifest despite cache-busting (second time —
+v0.1.5 too). The updater now fetches `updates/latest.json`
+through the GitHub API first (no CDN cache; base64 contents
+response), falling back to the cache-busted raw URL only if
+the API fails. The status line now shows both versions —
+"Up to date (v0.1.7, latest v0.1.7)" — so any future stale
+answer explains itself. One-time bootstrap: a v0.1.6 copy
+can't find this update on its own, so replace
+`Assets/Scripts/Updater.cs` with the fixed drop-in once, then
+Play — the title check via API finds v0.1.7 and auto-installs
+the rest.
+
 ## v0.1.6
 
 **Full PBR maps, player model removed, fully automatic updates,

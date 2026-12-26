@@ -22,9 +22,14 @@ namespace IronManGame
     /// it waits for the next title visit), START is blocked only
     /// during the actual download/install, and any failure falls
     /// back to the manual UPDATE button for retry. Cache lag (the
-    /// v0.1.5 "up to date" incident) is fought with a GUID
-    /// cache-bust, no-cache headers, and one silent re-check
-    /// ~25 s after an "up to date" answer.
+    /// v0.1.5 and v0.1.7 "up to date" incidents — raw.
+    /// githubusercontent sits behind a CDN that kept serving the
+    /// old manifest despite GUID cache-busting) is fought by
+    /// fetching the manifest through the GitHub API first, which
+    /// doesn't CDN-cache like raw; the raw URL with cache-bust
+    /// remains as fallback if the API fails for any reason. One
+    /// silent re-check ~25 s after an "up to date" answer stays
+    /// as belt-and-braces.
     ///
     /// Install backs up every overwritten file to update-backup/
     /// and only ever overwrites, never deletes — so the local
@@ -36,6 +41,17 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame
     {
+        // Primary manifest source: GitHub API contents endpoint.
+        // Unlike raw.githubusercontent (CDN, max-age=300, stale
+        // edges that hid v0.1.5 and v0.1.7), the API serves the
+        // current file. Unauthenticated rate limit is 60/hr per
+        // IP — plenty for title-screen checks; a 403/429 just
+        // falls through to the raw fallback below.
+        private const string UpdateManifestApiUrl =
+            "https://api.github.com/repos/Darkskull2071/" +
+            "Iron-Man-Game-Unity/contents/updates/latest.json" +
+            "?ref=main";
+        // Fallback manifest source: raw file, cache-busted.
         private const string UpdateManifestUrl =
             "https://raw.githubusercontent.com/Darkskull2071/" +
             "Iron-Man-Game-Unity/main/updates/latest.json";
@@ -48,6 +64,15 @@ namespace IronManGame
             public string version;
             public string url;
             public string notes;
+        }
+
+        // GitHub API contents response: file body in "content",
+        // base64-encoded (with embedded newlines) per "encoding".
+        [Serializable]
+        private class GitHubContents
+        {
+            public string content;
+            public string encoding;
         }
 
         private Text _updateStatus;
@@ -87,10 +112,123 @@ namespace IronManGame
             if (_updateBusy) yield break;
             _updateBusy = true;
             SetUpdateStatus("Checking for updates...");
-            // Strong cache-bust (v0.1.6): millisecond timestamp +
-            // GUID, plus no-cache headers. GitHub raw sits behind a
-            // CDN with max-age=300; the old seconds-only bust could
-            // still land on a stale edge copy (v0.1.5 incident).
+            UpdateManifest manifest = null;
+            yield return FetchManifest(m => manifest = m);
+            if (manifest == null)
+            {
+                // Both the API and the raw fallback failed.
+                // Auto-check fails silently; a manual press explains.
+                SetUpdateStatus(manual
+                    ? "Update check failed — no connection?"
+                    : "");
+                _updateBusy = false;
+                yield break;
+            }
+            if (CompareVersions(manifest.version, Version) > 0)
+            {
+                _pendingUpdate = manifest;
+                string notes = string.IsNullOrEmpty(manifest.notes)
+                    ? "" : " — " + manifest.notes;
+                if (_updateInstalled)
+                {
+                    // Already installed this session; the running
+                    // code still reports the old Version const.
+                    // Don't reinstall in a loop.
+                    ShowUpdateButtons(false);
+                    SetUpdateStatus("Update v" + manifest.version +
+                        " installed! Stop Play, then press Play again.");
+                }
+                else if (!Application.isEditor)
+                {
+                    // Standalone: no self-patch; offer the page.
+                    SetUpdateStatus("Update v" + manifest.version +
+                        " available!" + notes);
+                    ShowUpdateButtons(true);
+                }
+                else if (_state != State.Title)
+                {
+                    // He started playing before the check landed.
+                    // Never overwrite files mid-gameplay; the
+                    // next title visit (scene reload) auto-runs.
+                    SetUpdateStatus("Update v" + manifest.version +
+                        " ready — it will install itself next " +
+                        "time you're on the title screen.");
+                    ShowUpdateButtons(false);
+                }
+                else
+                {
+                    // Fully automatic (v0.1.6): no click needed.
+                    SetUpdateStatus("Updating to v" +
+                        manifest.version + " automatically..." + notes);
+                    ShowUpdateButtons(false);
+                    _updateBusy = false;
+                    StartCoroutine(DownloadAndInstall(manifest));
+                    yield break;
+                }
+            }
+            else
+            {
+                _pendingUpdate = null;
+                ShowUpdateButtons(false);
+                // Show both versions so a stale-manifest incident
+                // is self-explaining ("latest" older than reality
+                // = cache; equal = genuinely current).
+                SetUpdateStatus("Up to date (v" + Version +
+                    ", latest v" + manifest.version + ")");
+                // One silent re-check ~25 s later: belt-and-braces
+                // in case that answer came from a stale cache.
+                if (!manual && !_recheckDone && !_updateInstalled)
+                {
+                    _recheckDone = true;
+                    StartCoroutine(RecheckLater());
+                }
+            }
+            _updateBusy = false;
+        }
+
+        // Fetch + parse the manifest, API first, raw as fallback.
+        // Calls done(null) only if BOTH sources fail.
+        private IEnumerator FetchManifest(Action<UpdateManifest> done)
+        {
+            UpdateManifest manifest = null;
+            yield return FetchManifestFromApi(m => manifest = m);
+            if (manifest == null)
+                yield return FetchManifestFromRaw(m => manifest = m);
+            done(manifest);
+        }
+
+        private IEnumerator FetchManifestFromApi(
+            Action<UpdateManifest> done)
+        {
+            using (var req = UnityWebRequest.Get(UpdateManifestApiUrl))
+            {
+                req.SetRequestHeader("Accept",
+                    "application/vnd.github+json");
+                req.SetRequestHeader("X-GitHub-Api-Version",
+                    "2022-11-28");
+                // GitHub API rejects requests without a User-Agent.
+                req.SetRequestHeader("User-Agent",
+                    "IronManGame-Updater");
+                req.timeout = 6;
+                yield return req.SendWebRequest();
+                if (req.result != UnityWebRequest.Result.Success)
+                {
+                    // Offline, rate-limited (403/429), etc. —
+                    // caller falls back to raw.
+                    done(null);
+                    yield break;
+                }
+                done(ParseApiManifest(req.downloadHandler.text));
+            }
+        }
+
+        private IEnumerator FetchManifestFromRaw(
+            Action<UpdateManifest> done)
+        {
+            // Strong cache-bust: millisecond timestamp + GUID,
+            // plus no-cache headers. GitHub raw sits behind a
+            // CDN with max-age=300 and stale edges hid updates
+            // twice (v0.1.5, v0.1.7) — hence API-first above.
             string url = UpdateManifestUrl + "?t=" +
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() +
                 "&r=" + Guid.NewGuid().ToString("N");
@@ -102,87 +240,52 @@ namespace IronManGame
                 yield return req.SendWebRequest();
                 if (req.result != UnityWebRequest.Result.Success)
                 {
-                    // Auto-check fails silently; a manual press explains.
-                    SetUpdateStatus(manual
-                        ? "Update check failed — no connection?"
-                        : "");
-                    _updateBusy = false;
+                    done(null);
                     yield break;
                 }
-                UpdateManifest manifest = null;
-                try
-                {
-                    manifest = JsonUtility.FromJson<UpdateManifest>(
-                        req.downloadHandler.text);
-                }
-                catch (Exception) { manifest = null; }
-                if (manifest == null || string.IsNullOrEmpty(manifest.version)
-                    || string.IsNullOrEmpty(manifest.url)
-                    || !manifest.url.StartsWith("https://",
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    SetUpdateStatus(manual ? "Update info unreadable." : "");
-                    _updateBusy = false;
-                    yield break;
-                }
-                if (CompareVersions(manifest.version, Version) > 0)
-                {
-                    _pendingUpdate = manifest;
-                    string notes = string.IsNullOrEmpty(manifest.notes)
-                        ? "" : " — " + manifest.notes;
-                    if (_updateInstalled)
-                    {
-                        // Already installed this session; the running
-                        // code still reports the old Version const.
-                        // Don't reinstall in a loop.
-                        ShowUpdateButtons(false);
-                        SetUpdateStatus("Update v" + manifest.version +
-                            " installed! Stop Play, then press Play again.");
-                    }
-                    else if (!Application.isEditor)
-                    {
-                        // Standalone: no self-patch; offer the page.
-                        SetUpdateStatus("Update v" + manifest.version +
-                            " available!" + notes);
-                        ShowUpdateButtons(true);
-                    }
-                    else if (_state != State.Title)
-                    {
-                        // He started playing before the check landed.
-                        // Never overwrite files mid-gameplay; the
-                        // next title visit (scene reload) auto-runs.
-                        SetUpdateStatus("Update v" + manifest.version +
-                            " ready — it will install itself next " +
-                            "time you're on the title screen.");
-                        ShowUpdateButtons(false);
-                    }
-                    else
-                    {
-                        // Fully automatic (v0.1.6): no click needed.
-                        SetUpdateStatus("Updating to v" +
-                            manifest.version + " automatically..." + notes);
-                        ShowUpdateButtons(false);
-                        _updateBusy = false;
-                        StartCoroutine(DownloadAndInstall(manifest));
-                        yield break;
-                    }
-                }
-                else
-                {
-                    _pendingUpdate = null;
-                    ShowUpdateButtons(false);
-                    SetUpdateStatus("Up to date (v" + Version + ")");
-                    // One silent re-check ~25 s later (v0.1.6): if
-                    // that answer came from a stale CDN edge, the
-                    // fresh manifest should have propagated by then.
-                    if (!manual && !_recheckDone && !_updateInstalled)
-                    {
-                        _recheckDone = true;
-                        StartCoroutine(RecheckLater());
-                    }
-                }
+                done(ParseManifestJson(req.downloadHandler.text));
             }
-            _updateBusy = false;
+        }
+
+        // API response -> manifest: unwrap base64 "content".
+        private static UpdateManifest ParseApiManifest(string json)
+        {
+            try
+            {
+                var contents = JsonUtility.FromJson<GitHubContents>(json);
+                if (contents == null ||
+                    string.IsNullOrEmpty(contents.content))
+                    return null;
+                if (!string.IsNullOrEmpty(contents.encoding) &&
+                    !string.Equals(contents.encoding, "base64",
+                        StringComparison.OrdinalIgnoreCase))
+                    return null;
+                // Base64 body contains embedded newlines.
+                string b64 = contents.content
+                    .Replace("\n", "").Replace("\r", "")
+                    .Replace(" ", "").Replace("\t", "");
+                string text = Encoding.UTF8.GetString(
+                    Convert.FromBase64String(b64));
+                return ParseManifestJson(text);
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static UpdateManifest ParseManifestJson(string json)
+        {
+            try
+            {
+                var manifest =
+                    JsonUtility.FromJson<UpdateManifest>(json);
+                if (manifest == null ||
+                    string.IsNullOrEmpty(manifest.version) ||
+                    string.IsNullOrEmpty(manifest.url) ||
+                    !manifest.url.StartsWith("https://",
+                        StringComparison.OrdinalIgnoreCase))
+                    return null;
+                return manifest;
+            }
+            catch (Exception) { return null; }
         }
 
         private IEnumerator RecheckLater()
