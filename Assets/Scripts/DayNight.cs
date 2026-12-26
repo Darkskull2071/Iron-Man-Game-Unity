@@ -114,7 +114,8 @@ namespace IronManGame
                     _sun.transform.rotation =
                         Quaternion.LookRotation(-sunDir);
                     _sun.color = sunColor;
-                    _sun.intensity = 1.55f
+                    // HDRP lux vs built-in unitless (v0.1.12).
+                    _sun.intensity = (HdrpActive ? 15000f : 1.55f)
                         * SStep(-0.02f, 0.22f, elevSin);
                 }
                 else
@@ -122,8 +123,9 @@ namespace IronManGame
                     _sun.transform.rotation =
                         Quaternion.LookRotation(-moonDir);
                     _sun.color = new Color(0.55f, 0.65f, 0.90f);
-                    _sun.intensity = 0.38f * SStep(0.02f, 0.25f,
-                        Mathf.Sin(moonRad));
+                    _sun.intensity = (HdrpActive ? 260f : 0.38f)
+                        * SStep(0.02f, 0.25f,
+                            Mathf.Sin(moonRad));
                 }
             }
 
@@ -143,30 +145,34 @@ namespace IronManGame
                     14f * dayFactor);
             }
 
-            // Ambient: v0.1.11 balance pass — day values up
-            // ~45% (Tucker's v0.1.10 video: cave near-black
-            // away from the shaft, props floating in void),
-            // warm dusk, blue night floor up only slightly so
-            // night stays clearly darker than day.
+            // Ambient (v0.1.12): dark blue-grey slate shadow
+            // fill — Tucker's #101824 (0.063, 0.094, 0.141)
+            // scaled ~6x for our gamma/ACES exposure so shadows
+            // lift visibly but stay dark and cool against the
+            // warm sconces. Ground stays warm (bounce). Night
+            // floor is the slate colour nearly unscaled.
             RenderSettings.ambientSkyColor = Palette(
-                new Color(0.13f, 0.16f, 0.24f),
-                new Color(0.62f, 0.64f, 0.68f),
-                new Color(0.58f, 0.42f, 0.34f),
+                new Color(0.10f, 0.14f, 0.22f),
+                new Color(0.38f, 0.47f, 0.63f),
+                new Color(0.40f, 0.36f, 0.42f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientEquatorColor = Palette(
-                new Color(0.10f, 0.11f, 0.16f),
-                new Color(0.58f, 0.52f, 0.44f),
-                new Color(0.55f, 0.40f, 0.30f),
+                new Color(0.08f, 0.11f, 0.18f),
+                new Color(0.34f, 0.39f, 0.48f),
+                new Color(0.42f, 0.34f, 0.32f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientGroundColor = Palette(
-                new Color(0.07f, 0.07f, 0.10f),
-                new Color(0.38f, 0.34f, 0.28f),
-                new Color(0.34f, 0.24f, 0.18f),
+                new Color(0.06f, 0.06f, 0.09f),
+                new Color(0.42f, 0.31f, 0.20f),
+                new Color(0.36f, 0.24f, 0.16f),
                 dayFactor, sunsetFactor);
-            RenderSettings.ambientIntensity = 1.25f;
-            RenderSettings.fogColor = horizon * 0.92f;
+            RenderSettings.ambientIntensity = 1.30f;
+            // Exp2 haze (v0.1.12): subtle in the cave, depth
+            // cueing in the valley; colour dimmed from horizon
+            // so the cave interior doesn't wash blue.
+            RenderSettings.fogColor = horizon * 0.62f;
             RenderSettings.fogDensity = Mathf.Lerp(
-                0.005f, 0.0038f, dayFactor);
+                0.0090f, 0.0070f, dayFactor);
 
             // Crepuscular shaft + sun spot follow the sun:
             // full strength late morning, warm and fading at
@@ -197,7 +203,8 @@ namespace IronManGame
             if (_sunSpot != null)
             {
                 _sunSpot.color = shaftColor;
-                _sunSpot.intensity = 1.1f * shaftFactor;
+                _sunSpot.intensity = (HdrpActive ? 900f : 1.35f)
+                    * shaftFactor;
             }
             // Real god rays (v0.1.11): PostFX radial-blurs the
             // bright sky/sun toward this direction. Visibility

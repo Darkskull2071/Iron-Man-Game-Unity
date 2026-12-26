@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.11) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.12) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.11";
+        public const string Version = "0.1.12";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -120,6 +120,10 @@ namespace IronManGame
         // Cave/tunnel wall sconces (v0.1.8): flickered in
         // UpdateAmbientFx, half disabled on F2 Low.
         private readonly List<Light> _wallLights = new List<Light>();
+        // Fake-GI bounce fills (v0.1.12): large-range warm points
+        // simulating sconce/forge light bouncing off the walls.
+        // Disabled on F2 Low.
+        private readonly List<Light> _bounceLights = new List<Light>();
         private GameObject _door;
         private Renderer _doorRenderer;
         private float _doorHp = 120f;
@@ -157,6 +161,10 @@ namespace IronManGame
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 1;
             _audio = gameObject.AddComponent<ProceduralAudio>();
+            // HDRP first (v0.1.12): pipeline must be assigned
+            // before any material/light is created. Reflection
+            // based; built-in fallback if package not imported.
+            SetupHdrp();
             BuildEnvironment();
             BuildPlayer();
             BuildCave();
@@ -165,6 +173,7 @@ namespace IronManGame
             BuildPickups();
             BuildTurrets();
             BuildRingsAndBeacon();
+            BuildReflectionProbe();
             BuildUi();
             ApplyQuality();
             UpdateDayNight(0f); // title screen at 10:00 sharp
@@ -405,16 +414,17 @@ namespace IronManGame
             // so the cycle pauses on menus/title.
             UpdateDayNight(dt);
             if (_forgeLight != null)
-                _forgeLight.intensity = 2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
+                _forgeLight.intensity = (2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
                     + Mathf.Sin(Time.time * 23f + 1.3f) * 0.12f
-                    + Random.Range(-0.06f, 0.06f);
+                    + Random.Range(-0.06f, 0.06f)) * PointLightScale;
             // Wall sconces (base 1.15 -> 1.70 in v0.1.11 so
             // pools overlap walls/floor): gentle per-light
             // flicker, phase-offset so they never pulse in unison.
             for (int i = 0; i < _wallLights.Count; i++)
-                _wallLights[i].intensity = 1.70f
+                _wallLights[i].intensity = (1.70f
                     + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
-                    + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
+                    + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f)
+                    * PointLightScale;
             // Pickup bob/spin (also behind the title screen).
             foreach (Pickup p in _pickups)
             {
@@ -435,7 +445,8 @@ namespace IronManGame
                 if (_beamLight != null)
                 {
                     _beamLight.intensity =
-                        Mathf.MoveTowards(_beamLight.intensity, 0f, 26f * Time.deltaTime);
+                        Mathf.MoveTowards(_beamLight.intensity, 0f,
+                            26f * PointLightScale * Time.deltaTime);
                     if (_beamLight.intensity <= 0.01f) _beamLight.enabled = false;
                 }
             }
@@ -463,11 +474,11 @@ namespace IronManGame
             // Alarm lighting.
             if (_doorAlarmLight != null)
             {
-                if (_escaped) _doorAlarmLight.intensity = 0.25f;
+                if (_escaped) _doorAlarmLight.intensity = 0.25f * PointLightScale;
                 else if (_doorOpen)
-                    _doorAlarmLight.intensity = 1.1f + Mathf.Sin(Time.time * 12f) * 0.7f;
+                    _doorAlarmLight.intensity = (1.1f + Mathf.Sin(Time.time * 12f) * 0.7f) * PointLightScale;
                 else if (_stage >= 6)
-                    _doorAlarmLight.intensity = 0.6f + Mathf.Sin(Time.time * 5f) * 0.3f;
+                    _doorAlarmLight.intensity = (0.6f + Mathf.Sin(Time.time * 5f) * 0.3f) * PointLightScale;
             }
             if (_state != State.Playing) return;
             if (_doorOpen && !_escaped)
@@ -475,7 +486,7 @@ namespace IronManGame
                 foreach (Light lamp in _tunnelLamps)
                 {
                     lamp.color = new Color(1f, 0.30f, 0.18f);
-                    lamp.intensity = 1.2f + Mathf.Sin(Time.time * 12f) * 0.6f;
+                    lamp.intensity = (1.2f + Mathf.Sin(Time.time * 12f) * 0.6f) * PointLightScale;
                 }
                 _alarmTimer -= dt;
                 if (_alarmTimer <= 0f)
@@ -771,7 +782,7 @@ namespace IronManGame
                     if (_flameLight != null)
                     {
                         _flameLight.enabled = true;
-                        _flameLight.intensity = 2.6f + Random.Range(-0.4f, 0.4f);
+                        _flameLight.intensity = (2.6f + Random.Range(-0.4f, 0.4f)) * PointLightScale;
                     }
                     if (_blastCooldown <= 0f)
                     {
@@ -858,7 +869,7 @@ namespace IronManGame
             var light = node.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = new Color(0.55f, 0.85f, 1f);
-            light.intensity = 1.4f;
+            light.intensity = 1.4f * PointLightScale;
             light.range = 6f;
             _projectiles.Add(new Projectile
             {
@@ -885,7 +896,7 @@ namespace IronManGame
             if (_beamLight != null)
             {
                 _beamLight.enabled = true;
-                _beamLight.intensity = 3f;
+                _beamLight.intensity = 3f * PointLightScale;
                 _beamLight.transform.position = origin + dir * 3f;
             }
             float damage = 90f * charge + 30f;
@@ -1120,6 +1131,30 @@ namespace IronManGame
         // texels; High reaches the beacon from the tunnel mouth.
         private void ApplyQuality()
         {
+            if (HdrpActive)
+            {
+                // HDRP quality (v0.1.12): pipeline asset owns
+                // shadows/volumetrics; F2 switches camera AA
+                // (FXAA Low, TAA Medium/High), sconce/bounce
+                // halves, and fire counts. MSAA stays off.
+                QualitySettings.antiAliasing = 0;
+                HdrpCameraAa(_qualityLevel);
+                for (int i = 0; i < _wallLights.Count; i++)
+                    _wallLights[i].enabled =
+                        _qualityLevel > 0 || i % 2 == 0;
+                for (int i = 0; i < _bounceLights.Count; i++)
+                    _bounceLights[i].enabled = _qualityLevel > 0;
+                if (_gpuFire != null)
+                    _gpuFire.SetQuality(_qualityLevel);
+                if (_shaftDust != null)
+                {
+                    ParticleSystem.MainModule dustMain =
+                        _shaftDust.main;
+                    dustMain.maxParticles =
+                        _qualityLevel == 0 ? 45 : 110;
+                }
+                return;
+            }
             QualitySettings.shadows = ShadowQuality.All;
             QualitySettings.shadowProjection = ShadowProjection.StableFit;
             // No baked lighting in this project, so shadowmask
@@ -1152,7 +1187,7 @@ namespace IronManGame
                     QualitySettings.shadowCascades = 4;
                     QualitySettings.shadowCascade4Split =
                         new Vector3(0.07f, 0.20f, 0.47f);
-                    QualitySettings.pixelLightCount = 8;
+                    QualitySettings.pixelLightCount = 10; // v0.1.12: +bounce fills
                     QualitySettings.antiAliasing = 2;
                     sunShadowMap = 2048;
                     break;
@@ -1172,8 +1207,14 @@ namespace IronManGame
             {
                 _postFx.Levels = _qualityLevel == 0 ? 3
                     : _qualityLevel == 2 ? 5 : 4;
-                _postFx.BloomIntensity = _qualityLevel == 0 ? 0.38f
-                    : _qualityLevel == 2 ? 0.50f : 0.45f;
+                // v0.1.12: threshold above 1.0 in PostFX and
+                // gentler intensity — only true highlights bleed.
+                _postFx.BloomIntensity = _qualityLevel == 0 ? 0.18f
+                    : _qualityLevel == 2 ? 0.28f : 0.22f;
+                // SSAO (v0.1.12): off on Low, half-res kernel
+                // samples on Medium/High.
+                _postFx.AoSamples = _qualityLevel == 0 ? 0
+                    : _qualityLevel == 2 ? 20 : 12;
                 // God-ray radial-blur samples by tier.
                 _postFx.ShaftSamples = _qualityLevel == 0 ? 24
                     : _qualityLevel == 2 ? 64 : 48;
@@ -1186,6 +1227,9 @@ namespace IronManGame
             for (int i = 0; i < _wallLights.Count; i++)
                 _wallLights[i].enabled =
                     _qualityLevel > 0 || i % 2 == 0;
+            // Bounce fills (v0.1.12) off on Low.
+            for (int i = 0; i < _bounceLights.Count; i++)
+                _bounceLights[i].enabled = _qualityLevel > 0;
             // GPU forge fire: 768 / 3072 / 6144 (v0.1.11: more,
             // smaller particles so flames read as tongues)
             // particles by tier; no-op on the CPU fallback.

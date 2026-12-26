@@ -1,4 +1,50 @@
-# Iron Man Game — Unity Port v0.1.11
+# Iron Man Game — Unity Port v0.1.12
+
+## v0.1.12
+
+**HDRP migration + cinematic polish.** The game now runs on
+HDRP (High Definition Render Pipeline) 17.0.3, tuned for the
+ROG Ally Z1 at 1080p/60 (Medium): no ray tracing, MSAA off
+with TAA, modest shadow atlas, half-budget volumetric fog.
+Tucker's call, delivered in this update with no separate
+branch.
+
+**After the update installs — do this:**
+1. Stop Play.
+2. Unity will download and import the HDRP package (this is a
+   large download; give it time on a slow connection). Let it
+   finish compiling.
+3. Restart the Unity editor (close and reopen the project) so
+   the pipeline switch is clean.
+4. Open `Assets/Scenes/Main.unity`, press Play. Title should
+   read Version 0.1.12.
+If HDRP has not imported yet, the game still runs on the old
+built-in renderer as a fallback — restart after import to get
+HDRP. The Console logs "HDRP active" when it is on.
+
+**How it works:** `Assets/Scripts/HdrpSetup.cs` creates the
+HDRP pipeline asset and a global Volume in code (reflection,
+so scripts compile before/during package import): Physically
+Based Sky, native volumetric clouds, volumetric fog, ACES
+tonemapping, bloom threshold 1.1 / intensity 0.22, SSAO,
+vignette, fixed exposure, slate #101824 ambient. The cave sun
+shaft is now a local volumetric fog volume lit by the crack
+SpotLight (soft shadows) — no fake cone. Materials are
+HDRP/Lit with MaskMap-packed PBR (wet rock smoothness base
+~0.6, map-modulated), physical light units throughout (sun
+in lux, points in candela), one-shot box reflection probe.
+Forge fire uses the CPU particle system with HDRP particle
+shaders (the GPU compute fire's custom shader is built-in-RP
+only; sim code kept for a future rewrite). Gameplay, quest,
+HUD, updater and day/night cycle are unchanged; F2 quality
+now switches FXAA (Low) / TAA (Medium/High), sconce halves
+and fire counts.
+
+**Polish checklist included:** slate shadow fill + fake-GI
+bounce fills (no crushed blacks), god-ray artifact fixes on
+the fallback path, wet-rock glints, puddles, dirt decals,
+merged rubble/scree at stalagmite/wall bases, floor power
+cables, desaturated grey-brown rock.
 
 ## v0.1.11
 
@@ -348,10 +394,10 @@ A flies — both always work.
 
 ## Technical choices
 
-- **Built-in Render Pipeline** (not URP): zero package risk when
-  authoring blind, and it runs well on an M2 Air / ROG Ally. Lighting
-  is real-time: one shadow-casting sun + point/spot fills, trilight
-  ambient so the cave is moody, never pitch black.
+- **HDRP** (v0.1.12+, was built-in RP): pipeline asset and
+  Volume created in code via reflection, Ally-tuned. The
+  built-in path remains as an automatic fallback until the
+  HDRP package imports.
 - **Models**: Unity has no built-in glTF importer, so the Kenney GLBs
   were converted to OBJ (in `Assets/Models/`, plus runtime copies in
   `Assets/Resources/Models/*.obj.txt`) and loaded by a small runtime
@@ -370,8 +416,9 @@ A flies — both always work.
   build can't overwrite itself while running, so there the UPDATE
   button opens the download page. The Godot version lives in the
   separate Iron-man-game repo; this repo is the Unity port.
-- No volumetric fog / bloom / SSAO (those were Godot Forward+
-  features). The sun beam uses dust particles + a spot pool instead.
+- HDRP provides volumetric fog/clouds, bloom and SSAO. The
+  custom built-in shaders (PostFX, sky, light shaft, GPU fire)
+  only run on the fallback path.
 - This port was written and statically verified without a Unity
   install in the build environment — first Play press is the real
   test. If the Console shows errors, screenshot them and they'll get

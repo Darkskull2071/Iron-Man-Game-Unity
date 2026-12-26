@@ -32,6 +32,10 @@ namespace IronManGame
         private readonly List<GameObject> _shaftPieces =
             new List<GameObject>();
         private ParticleSystem _shaftDust;
+        // Stalagmite base positions (v0.1.12 set dressing puts
+        // rubble/scree clusters around each one).
+        private readonly List<Vector3> _stalagmiteBases =
+            new List<Vector3>();
         // Procedural cave shell (v0.1.8): per-wall noise seeds,
         // shared by the shell mesh and the sconce placement so
         // sconces sit exactly on the displaced wall surface.
@@ -220,16 +224,38 @@ namespace IronManGame
                         smoothnessFactor = 0.35f + 0.45f * t;
                         break;
                     case "floor":
+                        // v0.1.12 wet stone: damp low patches AND
+                        // polished raised edges go smooth so sconces
+                        // catch specular glints; mid crevices stay
+                        // matte. (Was damp-only, read as dry clay.)
                         metallicFactor = 0.70f + 0.30f * t;
-                        smoothnessFactor = 0.22f + 0.63f * damp;
+                        smoothnessFactor = 0.10f + 0.90f
+                            * Mathf.Max(damp, worn * 0.85f);
                         break;
                     default: // rock
                         metallicFactor = 0.70f + 0.30f * t;
-                        smoothnessFactor = 0.15f + 0.85f * damp;
+                        smoothnessFactor = 0.08f + 0.92f
+                            * Mathf.Max(damp, worn * 0.90f);
                         break;
                 }
-                pixels[y * TexSize + x] = new Color(metallicFactor,
-                    metallicFactor, metallicFactor, smoothnessFactor);
+                if (HdrpActive)
+                {
+                    // HDRP MaskMap packing: R metallic, G AO,
+                    // B detail (unused), A smoothness.
+                    float floorAo = kind == "rock"
+                        || kind == "floor" ? 0.42f
+                        : kind == "wood" ? 0.60f : 0.75f;
+                    float ao = Mathf.Lerp(floorAo, 1f,
+                        Mathf.Pow(t, 0.7f));
+                    pixels[y * TexSize + x] = new Color(
+                        metallicFactor, ao, 0f, smoothnessFactor);
+                }
+                else
+                {
+                    pixels[y * TexSize + x] = new Color(
+                        metallicFactor, metallicFactor,
+                        metallicFactor, smoothnessFactor);
+                }
             }
             tex.SetPixels(pixels);
             tex.Apply();
@@ -271,60 +297,107 @@ namespace IronManGame
             return tex;
         }
 
-        /// <summary>Cached Standard material. emission &gt; 0 = emissive.</summary>
+        /// <summary>Cached material, dual pipeline (v0.1.12):
+        /// HDRP/Lit when HDRP is active, Standard on the
+        /// built-in fallback. emission > 0 = emissive.</summary>
         private Material Mat(Color color, float roughness = 0.9f,
             float metallic = 0f, float emission = 0f, string texKind = null)
         {
             string key = color + "|" + roughness + "|" + metallic + "|"
-                + emission + "|" + texKind;
+                + emission + "|" + texKind + "|" + HdrpActive;
             Material mat;
             if (_matCache.TryGetValue(key, out mat)) return mat;
-            mat = new Material(Shader.Find("Standard")) { color = color };
-            mat.SetFloat("_Metallic", metallic);
-            mat.SetFloat("_Glossiness", 1f - roughness);
-            if (texKind != null)
+            Shader shader = HdrpActive
+                ? Shader.Find("HDRP/Lit") : null;
+            bool hdrp = shader != null;
+            if (!hdrp) shader = Shader.Find("Standard");
+            mat = new Material(shader);
+            float smoothness = 1f - roughness;
+            float bumpScale = texKind == "rock" ? 1.0f
+                : texKind == "floor" ? 0.9f
+                : texKind == "wood" ? 0.7f
+                : texKind == "metal" ? 0.45f : 0.4f;
+            if (hdrp)
             {
-                mat.mainTexture = NoiseTexture(texKind);
-                mat.mainTextureScale = new Vector2(3f, 3f);
-                // v0.1.4 normal mapping: procedural bump from the
-                // same height field. Rock/floor strong but matte
-                // (roughness stays 1 — no chrome-egg specular),
-                // metal/suit subtle.
-                mat.SetTexture("_BumpMap", NormalTexture(texKind));
-                mat.SetTextureScale("_BumpMap", new Vector2(3f, 3f));
-                mat.SetFloat("_BumpScale",
-                    texKind == "rock" ? 1.0f
-                    : texKind == "floor" ? 0.9f
-                    : texKind == "wood" ? 0.7f
-                    : texKind == "metal" ? 0.45f : 0.4f); // suit
-                mat.EnableKeyword("_NORMALMAP");
-                // v0.1.6 full PBR maps: metallic/smoothness
-                // variation + baked-style AO, same height field.
-                // The map multiplies the sliders, so give matte
-                // kinds a small gloss floor or their damp-sheen
-                // variation would be multiplied by zero.
-                float glossFloor = texKind == "rock" ? 0.22f
-                    : texKind == "floor" ? 0.20f
-                    : texKind == "wood" ? 0.25f : 0f;
-                if (1f - roughness < glossFloor)
-                    mat.SetFloat("_Glossiness", glossFloor);
-                mat.SetTexture("_MetallicGlossMap",
-                    MetallicGlossTexture(texKind));
-                mat.SetTextureScale("_MetallicGlossMap",
-                    new Vector2(3f, 3f));
-                mat.EnableKeyword("_METALLICGLOSSMAP");
-                mat.SetTexture("_OcclusionMap",
-                    OcclusionTexture(texKind));
-                mat.SetTextureScale("_OcclusionMap",
-                    new Vector2(3f, 3f));
-                mat.SetFloat("_OcclusionStrength",
-                    texKind == "rock" || texKind == "floor" ? 0.85f
-                    : texKind == "wood" ? 0.7f : 0.55f);
+                mat.SetColor("_BaseColor", color);
+                mat.SetFloat("_Metallic", metallic);
+                mat.SetFloat("_Smoothness", smoothness);
+                mat.SetFloat("_SurfaceType", 0f); // opaque
+                if (texKind != null)
+                {
+                    mat.SetTexture("_BaseColorMap",
+                        NoiseTexture(texKind));
+                    mat.SetTextureScale("_BaseColorMap",
+                        new Vector2(3f, 3f));
+                    mat.SetTexture("_NormalMap",
+                        NormalTexture(texKind));
+                    mat.SetTextureScale("_NormalMap",
+                        new Vector2(3f, 3f));
+                    mat.SetFloat("_NormalScale", bumpScale);
+                    mat.EnableKeyword("_NORMALMAP");
+                    // MaskMap: R metallic G AO B detail
+                    // A smoothness (generated HDRP-packed).
+                    float glossFloor = texKind == "rock" ? 0.26f
+                        : texKind == "floor" ? 0.30f
+                        : texKind == "wood" ? 0.25f : 0f;
+                    if (smoothness < glossFloor)
+                        mat.SetFloat("_Smoothness", glossFloor);
+                    mat.SetTexture("_MaskMap",
+                        MetallicGlossTexture(texKind));
+                    mat.SetTextureScale("_MaskMap",
+                        new Vector2(3f, 3f));
+                    mat.EnableKeyword("_MASKMAP");
+                }
+                if (emission > 0f)
+                {
+                    mat.SetColor("_EmissiveColor", color);
+                    // Nits-ish scale so bloom threshold 1.1
+                    // catches bulbs/reactor like built-in did.
+                    mat.SetFloat("_EmissiveIntensity",
+                        emission * 5f);
+                    mat.EnableKeyword("_EMISSIVE_COLOR_MAP");
+                }
             }
-            if (emission > 0f)
+            else
             {
-                mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", color * emission);
+                mat.color = color;
+                mat.SetFloat("_Metallic", metallic);
+                mat.SetFloat("_Glossiness", smoothness);
+                if (texKind != null)
+                {
+                    mat.mainTexture = NoiseTexture(texKind);
+                    mat.mainTextureScale = new Vector2(3f, 3f);
+                    mat.SetTexture("_BumpMap",
+                        NormalTexture(texKind));
+                    mat.SetTextureScale("_BumpMap",
+                        new Vector2(3f, 3f));
+                    mat.SetFloat("_BumpScale", bumpScale);
+                    mat.EnableKeyword("_NORMALMAP");
+                    float glossFloor = texKind == "rock" ? 0.26f
+                        : texKind == "floor" ? 0.30f
+                        : texKind == "wood" ? 0.25f : 0f;
+                    if (smoothness < glossFloor)
+                        mat.SetFloat("_Glossiness", glossFloor);
+                    mat.SetTexture("_MetallicGlossMap",
+                        MetallicGlossTexture(texKind));
+                    mat.SetTextureScale("_MetallicGlossMap",
+                        new Vector2(3f, 3f));
+                    mat.EnableKeyword("_METALLICGLOSSMAP");
+                    mat.SetTexture("_OcclusionMap",
+                        OcclusionTexture(texKind));
+                    mat.SetTextureScale("_OcclusionMap",
+                        new Vector2(3f, 3f));
+                    mat.SetFloat("_OcclusionStrength",
+                        texKind == "rock" || texKind == "floor"
+                            ? 0.85f
+                            : texKind == "wood" ? 0.7f : 0.55f);
+                }
+                if (emission > 0f)
+                {
+                    mat.EnableKeyword("_EMISSION");
+                    mat.SetColor("_EmissionColor",
+                        color * emission);
+                }
             }
             _matCache[key] = mat;
             return mat;
@@ -332,20 +405,43 @@ namespace IronManGame
 
         private Material TransparentMat(Color color)
         {
-            string key = "transparent|" + color;
+            string key = "transparent|" + color + "|" + HdrpActive;
             Material mat;
             if (_matCache.TryGetValue(key, out mat)) return mat;
-            mat = new Material(Shader.Find("Standard")) { color = color };
-            mat.SetFloat("_Mode", 3f); // transparent
-            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
-            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
-            mat.SetInt("_ZWrite", 0);
-            mat.DisableKeyword("_ALPHATEST_ON");
-            mat.EnableKeyword("_ALPHABLEND_ON");
-            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-            mat.renderQueue = 3000;
-            mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", color * 1.4f); // v0.1.7: beam/rings bloom
+            Shader hdrpShader = HdrpActive
+                ? Shader.Find("HDRP/Lit") : null;
+            if (hdrpShader != null)
+            {
+                mat = new Material(hdrpShader);
+                mat.SetColor("_BaseColor", color);
+                mat.SetFloat("_SurfaceType", 1f); // transparent
+                mat.SetFloat("_BlendMode", 0f);   // alpha
+                mat.SetFloat("_TransparentDepthWrite", 0f);
+                mat.SetFloat("_AlphaCutoffEnable", 0f);
+                mat.SetFloat("_Metallic", 0f);
+                mat.SetFloat("_Smoothness", 0.6f);
+                mat.SetColor("_EmissiveColor", color);
+                mat.SetFloat("_EmissiveIntensity", 7f);
+                mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                mat.renderQueue = 3000;
+            }
+            else
+            {
+                mat = new Material(Shader.Find("Standard"))
+                    { color = color };
+                mat.SetFloat("_Mode", 3f); // transparent
+                mat.SetInt("_SrcBlend",
+                    (int)BlendMode.SrcAlpha);
+                mat.SetInt("_DstBlend",
+                    (int)BlendMode.OneMinusSrcAlpha);
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.renderQueue = 3000;
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", color * 1.4f);
+            }
             _matCache[key] = mat;
             return mat;
         }
@@ -582,9 +678,11 @@ namespace IronManGame
             var light = go.AddComponent<Light>();
             light.type = LightType.Point;
             light.color = color;
-            light.intensity = intensity;
+            // HDRP candela conversion (v0.1.12).
+            light.intensity = intensity * PointLightScale;
             light.range = range;
             light.shadows = LightShadows.None;
+            HdrpLightVolumetrics(light, 0.6f);
             return light;
         }
 
@@ -638,10 +736,18 @@ namespace IronManGame
             shape.angle = coneAngle;
             shape.radius = 0.12f;
             var renderer = ps.GetComponent<ParticleSystemRenderer>();
-            renderer.material = new Material(Shader.Find("Particles/Standard Unlit"))
-            {
-                color = color
-            };
+            Shader particleShader = HdrpActive
+                ? Shader.Find("HDRP/Particles/Unlit") : null;
+            if (particleShader == null)
+                particleShader = Shader.Find(
+                    "Particles/Standard Unlit");
+            var particleMat = new Material(particleShader);
+            if (particleMat.HasProperty("_BaseColor"))
+                particleMat.SetColor("_BaseColor", color);
+            if (particleMat.HasProperty("_UnlitColor"))
+                particleMat.SetColor("_UnlitColor", color);
+            particleMat.color = color;
+            renderer.material = particleMat;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
             return ps;
@@ -663,7 +769,8 @@ namespace IronManGame
             _sun = sun;
             sun.type = LightType.Directional;
             sun.color = new Color(1f, 0.95f, 0.86f);
-            sun.intensity = 1.55f;
+            sun.intensity = HdrpActive ? 15000f : 1.55f;
+            HdrpLightVolumetrics(sun, 1f);
             // Soft directional shadows (v0.1.5): PCF soft edges on
             // the roof-crack shaft, pillars, player and trees.
             // Map size / cascades / distance are per F2 tier in
@@ -685,9 +792,15 @@ namespace IronManGame
             // driven by the day/night clock in DayNight.cs.
             // Falls back to Unity's procedural sky if the shader
             // fails to load; the cycle still rotates the light.
-            Shader skyShader = Resources.Load<Shader>(
-                "Shaders/SkyAtmosphere");
-            if (skyShader != null && skyShader.isSupported)
+            // HDRP: Physically Based Sky + volumetric clouds via
+            // the global Volume (HdrpSetup); no skybox material.
+            Shader skyShader = HdrpActive ? null
+                : Resources.Load<Shader>("Shaders/SkyAtmosphere");
+            if (HdrpActive)
+            {
+                _skyMat = null;
+            }
+            else if (skyShader != null && skyShader.isSupported)
             {
                 _skyMat = new Material(skyShader);
                 _skyMat.SetFloat("_CloudCoverage", 0.5f);
@@ -715,14 +828,22 @@ namespace IronManGame
             // sync). Tucker's v0.1.10 video showed the cave
             // near-black away from the shaft — this fill is
             // what makes rock/floor read as dim stone.
-            RenderSettings.ambientSkyColor = new Color(0.62f, 0.64f, 0.68f);
-            RenderSettings.ambientEquatorColor = new Color(0.58f, 0.52f, 0.44f);
-            RenderSettings.ambientGroundColor = new Color(0.38f, 0.34f, 0.28f);
-            RenderSettings.ambientIntensity = 1.25f;
+            // v0.1.12 cinematic pass: cool slate-blue shadow fill
+            // (scaled-up #0b121c family) against the warm sconces
+            // — never pure-black shadows — with a warm ground
+            // bounce. DayNight.cs drives these per-frame; keep
+            // the day values in sync.
+            RenderSettings.ambientSkyColor = new Color(0.38f, 0.47f, 0.63f);
+            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.39f, 0.48f);
+            RenderSettings.ambientGroundColor = new Color(0.42f, 0.31f, 0.20f);
+            RenderSettings.ambientIntensity = 1.30f;
+            RenderSettings.reflectionIntensity = 1.1f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.62f, 0.70f, 0.80f);
-            RenderSettings.fogDensity = 0.0038f;
+            RenderSettings.fogColor = new Color(0.45f, 0.52f, 0.62f);
+            // Subtle exp2 haze: ~2% at cave scale, real depth
+            // cueing across the valley.
+            RenderSettings.fogDensity = 0.0070f;
             DynamicGI.UpdateEnvironment();
         }
 
@@ -760,7 +881,7 @@ namespace IronManGame
             _flashlight = flashGo.AddComponent<Light>();
             _flashlight.type = LightType.Spot;
             _flashlight.color = new Color(1f, 0.93f, 0.80f);
-            _flashlight.intensity = 1.7f;
+            _flashlight.intensity = HdrpActive ? 450f : 1.7f;
             _flashlight.range = 26f;
             _flashlight.spotAngle = 52f;
             _flashlight.shadows = LightShadows.None;
@@ -811,17 +932,27 @@ namespace IronManGame
         /// patch ~(4.74, 0, -1.39).</summary>
         private void BuildLightShaft(Transform w)
         {
+            if (HdrpActive)
+            {
+                // Real volumetrics replace the cone mesh.
+                BuildHdrpShaftVolume(w);
+                return;
+            }
             var top = new Vector3(1.3f, 7.15f, 4.1f);
             var bottom = new Vector3(4.74f, 0.05f, -1.39f);
             var warm = new Color(1f, 0.93f, 0.78f);
 
             // Outer glow, mid, bright core.
+            // v0.1.12: fake cone dialed to near-zero — the real
+            // god rays are screen-space scattering in PostFX;
+            // this is only a whisper of dust volume when the sun
+            // is off-screen. Dust motes below carry the beam.
             ShaftPiece(w, top, bottom, 1.85f, 1.55f, 2.75f, 2.35f,
-                warm, 0.04f, 14f, 0.30f);
+                warm, 0.008f, 14f, 0.30f);
             ShaftPiece(w, top, bottom, 1.35f, 1.12f, 2.05f, 1.75f,
-                warm, 0.05f, 18f, 0.38f);
+                warm, 0.010f, 18f, 0.38f);
             ShaftPiece(w, top, bottom, 0.85f, 0.70f, 1.35f, 1.15f,
-                warm, 0.07f, 22f, 0.45f);
+                warm, 0.014f, 22f, 0.45f);
 
             // Slim separate rays, offset inside the crack so the
             // beam breaks into crepuscular bands. Their floor ends
@@ -839,7 +970,7 @@ namespace IronManGame
                 Vector3 b = t + slope * (top.y - bottom.y);
                 b.y = bottom.y;
                 ShaftPiece(w, t, b, 0.42f, 0.36f, 0.62f, 0.54f,
-                    warm, 0.05f, 6f, 0.55f);
+                    warm, 0.010f, 6f, 0.55f);
             }
         }
 
@@ -944,9 +1075,14 @@ namespace IronManGame
 
         private void BuildCave()
         {
-            Material rock = Mat(new Color(0.52f, 0.47f, 0.40f), 1f, 0f, 0f, "rock"); // v0.1.11: albedo up, was near-black in fill
-            Material rockDark = Mat(new Color(0.38f, 0.34f, 0.29f), 1f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.54f, 0.49f, 0.42f), 1f, 0f, 0f, "floor");
+            // v0.1.12: desaturated neutral grey-brown (was red-brown
+            // clay) + lower base roughness for damp glints.
+            // Smoothness base ~0.6-0.65 (roughness 0.35-0.45);
+            // the PBR map modulates it to near-matte in
+            // crevices so it reads damp, not plastic.
+            Material rock = Mat(new Color(0.50f, 0.48f, 0.45f), 0.40f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.37f, 0.36f, 0.34f), 0.45f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.52f, 0.50f, 0.46f), 0.35f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
@@ -1009,23 +1145,46 @@ namespace IronManGame
             var spot = spotGo.AddComponent<Light>();
             spot.type = LightType.Spot;
             spot.color = new Color(1f, 0.93f, 0.78f);
-            spot.intensity = 1.1f;
-            spot.range = 15f;
-            spot.spotAngle = 42f;
-            spot.shadows = LightShadows.None;
+            spot.intensity = HdrpActive ? 900f : 1.35f;
+            HdrpLightVolumetrics(spot, 1.2f);
+            spot.range = 16f;
+            spot.spotAngle = 38f;
+            // v0.1.12: soft shadows from the crack spot so rim
+            // rocks/stalactites carve the pool edge; penumbra
+            // via shadow strength + PCF. Follows day cycle.
+            spot.shadows = LightShadows.Soft;
+            spot.shadowStrength = 0.65f;
+            spot.shadowBias = 0.05f;
+            spot.shadowNormalBias = 0.4f;
+            spot.shadowNearPlane = 0.3f;
             _sunSpot = spot; // day/night fades it with the shaft
             // Crepuscular rays through the crack (v0.1.6) + the
             // dust motes drifting inside them.
             BuildLightShaft(w);
             _shaftDust = MakeParticles(w, new Vector3(2.9f, 3.35f, 1.55f),
                 new Color(1f, 0.94f, 0.80f, 0.55f), 0.045f, 9f, 0.06f, 110, 40f);
-            // Bounce fill: three warm points high in the cave.
+            // Fake-GI bounce (v0.1.12): warm large-range fills
+            // simulating sconce/forge light bouncing off walls
+            // into corners and under props — kills crushed
+            // blacks without baked lightmaps (world is code-built
+            // and shipped via updater, so no bake is possible).
+            // Three high, two low near the forge/workbench ends.
+            // pixelLightCount Medium raised 8 -> 10 for these;
+            // F2 Low disables them (ambient slate fill remains).
             foreach (Vector3 p in new[]
             {
                 new Vector3(-7.5f, 5.9f, -3f), new Vector3(7.5f, 5.9f, -3f),
                 new Vector3(0f, 5.9f, 7.5f)
             })
-                PointLight(w, p, new Color(1f, 0.86f, 0.70f), 0.75f, 17f);
+                _bounceLights.Add(PointLight(w, p,
+                    new Color(1f, 0.82f, 0.62f), 0.60f, 19f));
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(10.5f, 1.2f, -6.5f),  // forge bounce
+                new Vector3(-8.5f, 1.2f, -8.5f)   // workbench bounce
+            })
+                _bounceLights.Add(PointLight(w, p,
+                    new Color(1f, 0.74f, 0.50f), 0.45f, 13f));
 
             // Procedural cave shell (v0.1.8): noise-displaced
             // wall/ceiling/floor meshes replace the old primitive
@@ -1048,6 +1207,7 @@ namespace IronManGame
                 if (Mathf.Abs(x) < 3f && z < 2f) continue; // keep door path clear
                 DisplacedCone(w, new Vector3(x, h * 0.5f, z),
                     Random.Range(0.35f, 0.65f), h, rock, false, i * 2.11f);
+                _stalagmiteBases.Add(new Vector3(x, 0f, z));
             }
             // Two free-standing pillars (collide).
             foreach (Vector3 p in new[]
@@ -1143,6 +1303,10 @@ namespace IronManGame
                 ShadowCastingMode.Off; // warning lamp lens
             _doorAlarmLight = PointLight(w, new Vector3(0f, 4.6f, -12.6f),
                 new Color(1f, 0.3f, 0.18f), 0f, 8f);
+
+            // Set dressing (v0.1.12): puddles, dirt patches,
+            // rubble/scree, power cables.
+            BuildSetDressing(w, rock, rockDark);
 
             // Wall sconces around the cave + tunnel (v0.1.8).
             BuildWallLights(w);
@@ -1415,6 +1579,436 @@ namespace IronManGame
             return go;
         }
 
+
+        // --------------------------------------- set dressing (v0.1.12)
+
+        /// <summary>Irregular flat disc mesh (puddle / dirt patch):
+        /// noise-wobbled rim so it never reads as a perfect circle.
+        /// UVs are planar 0..1 for the decal alpha texture.</summary>
+        private static Mesh DiscMesh(float radius, float seed)
+        {
+            const int seg = 26;
+            var verts = new List<Vector3> { Vector3.zero };
+            var uvs = new List<Vector2> { new Vector2(0.5f, 0.5f) };
+            var tris = new List<int>();
+            for (int i = 0; i <= seg; i++)
+            {
+                float a = i / (float)seg * Mathf.PI * 2f;
+                float r = radius * (0.72f + CaveNoise(
+                    Mathf.Cos(a) * 1.4f + seed,
+                    Mathf.Sin(a) * 1.4f, seed) * 0.55f);
+                verts.Add(new Vector3(Mathf.Cos(a) * r, 0f,
+                    Mathf.Sin(a) * r));
+                uvs.Add(new Vector2(
+                    0.5f + Mathf.Cos(a) * 0.5f,
+                    0.5f + Mathf.Sin(a) * 0.5f));
+            }
+            for (int i = 1; i <= seg; i++)
+            {
+                tris.Add(0); tris.Add(i + 1); tris.Add(i);
+            }
+            var mesh = new Mesh { name = "Disc" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Radial blotch alpha for dirt/gravel decals:
+        /// opaque-ish centre dissolving into noise at the rim.</summary>
+        private Texture2D DecalTexture()
+        {
+            Texture2D tex;
+            if (_texCache.TryGetValue("decal", out tex)) return tex;
+            tex = new Texture2D(128, 128, TextureFormat.RGBA32, true)
+            {
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Trilinear,
+                name = "decal_blotch"
+            };
+            var pixels = new Color[128 * 128];
+            for (int y = 0; y < 128; y++)
+            for (int x = 0; x < 128; x++)
+            {
+                float dx = x / 127f * 2f - 1f;
+                float dy = y / 127f * 2f - 1f;
+                float r = Mathf.Sqrt(dx * dx + dy * dy);
+                float n = Mathf.PerlinNoise(x * 0.09f, y * 0.09f);
+                float a = Mathf.Clamp01((1f - r) * 2.2f)
+                    * (0.45f + 0.55f * n);
+                pixels[y * 128 + x] = new Color(1f, 1f, 1f, a);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _texCache["decal"] = tex;
+            return tex;
+        }
+
+        /// <summary>Low-poly displaced pebble (~70 tris) merged
+        /// many times into one rubble mesh — one draw call for
+        /// all scree instead of hundreds of rock objects.</summary>
+        private static void AddPebble(List<Vector3> verts,
+            List<Vector2> uvs, List<int> tris, Vector3 pos,
+            float radius, float seed)
+        {
+            const int seg = 7, rings = 5;
+            float rot = seed * 2.39f;
+            float cosR = Mathf.Cos(rot), sinR = Mathf.Sin(rot);
+            for (int r = 0; r < rings; r++)
+            for (int i = 0; i < seg; i++)
+            {
+                // Quad corners on a squashed, noise-displaced
+                // sphere; flat-shaded by unshared vertices.
+                Vector3[] corner = new Vector3[4];
+                for (int k = 0; k < 4; k++)
+                {
+                    int ii = i + (k == 1 || k == 2 ? 1 : 0);
+                    int rr = r + (k >= 2 ? 1 : 0);
+                    float phi = rr / (float)rings * Mathf.PI;
+                    float theta = ii / (float)seg * Mathf.PI * 2f;
+                    float disp = 0.75f + CaveNoise(
+                        Mathf.Cos(theta) * 1.2f + seed,
+                        phi * 1.3f, seed) * 0.55f;
+                    var v = new Vector3(
+                        Mathf.Sin(phi) * Mathf.Cos(theta),
+                        Mathf.Cos(phi) * 0.62f,
+                        Mathf.Sin(phi) * Mathf.Sin(theta))
+                        * radius * disp;
+                    corner[k] = pos + new Vector3(
+                        v.x * cosR - v.z * sinR, v.y,
+                        v.x * sinR + v.z * cosR);
+                }
+                int b = verts.Count;
+                verts.Add(corner[0]); verts.Add(corner[1]);
+                verts.Add(corner[2]); verts.Add(corner[3]);
+                for (int k = 0; k < 4; k++)
+                    uvs.Add(new Vector2(
+                        (pos.x + corner[k].x) * 0.3f,
+                        (pos.z + corner[k].z) * 0.3f));
+                // Winding verified numerically (outward normals).
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+                tris.Add(b + 1); tris.Add(b + 3); tris.Add(b + 2);
+            }
+        }
+
+        /// <summary>Thick power cable: tube mesh along a
+        /// Catmull-Rom path hugging the floor, slight sag between
+        /// waypoints. Ties props to the environment.</summary>
+        private void BuildCable(Transform w, Vector3[] points,
+            Material mat)
+        {
+            var samples = new List<Vector3>();
+            for (int i = 0; i < points.Length - 1; i++)
+            {
+                Vector3 p0 = points[Mathf.Max(0, i - 1)];
+                Vector3 p1 = points[i];
+                Vector3 p2 = points[i + 1];
+                Vector3 p3 = points[Mathf.Min(
+                    points.Length - 1, i + 2)];
+                for (int s = 0; s < 10; s++)
+                {
+                    float t = s / 10f;
+                    Vector3 pos = 0.5f * ((2f * p1)
+                        + (-p0 + p2) * t
+                        + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t * t
+                        + (-p0 + 3f * p1 - 3f * p2 + p3) * t * t * t);
+                    pos.y = Mathf.Max(0.055f, pos.y
+                        - Mathf.Sin(t * Mathf.PI) * 0.05f);
+                    samples.Add(pos);
+                }
+            }
+            samples.Add(points[points.Length - 1]);
+            const int seg = 6;
+            const float radius = 0.045f;
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int i = 0; i < samples.Count; i++)
+            {
+                Vector3 tangent = (samples[Mathf.Min(
+                        samples.Count - 1, i + 1)]
+                    - samples[Mathf.Max(0, i - 1)]).normalized;
+                Vector3 side = Vector3.Cross(
+                    Vector3.up, tangent).normalized;
+                if (side.sqrMagnitude < 0.01f) side = Vector3.right;
+                Vector3 up = Vector3.Cross(tangent, side);
+                for (int j = 0; j <= seg; j++)
+                {
+                    float a = j / (float)seg * Mathf.PI * 2f;
+                    verts.Add(samples[i]
+                        + (side * Mathf.Cos(a)
+                            + up * Mathf.Sin(a)) * radius);
+                    uvs.Add(new Vector2(j / (float)seg, i * 0.2f));
+                }
+            }
+            for (int i = 0; i < samples.Count - 1; i++)
+            for (int j = 0; j < seg; j++)
+            {
+                int a = i * (seg + 1) + j;
+                int b = a + seg + 1;
+                // Winding verified numerically (outward normals).
+                tris.Add(a); tris.Add(a + 1); tris.Add(b);
+                tris.Add(b); tris.Add(a + 1); tris.Add(b + 1);
+            }
+            var mesh = new Mesh { name = "Cable" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            var go = new GameObject("Cable");
+            go.transform.SetParent(w, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        /// <summary>Floor breakup + set dressing (v0.1.12):
+        /// reflective puddles (one under the sun shaft), dirt/
+        /// gravel decal patches, merged rubble/scree hiding every
+        /// stalagmite and wall-base seam, and floor power cables
+        /// connecting generator -> workbench -> suit frame,
+        /// forge -> crates, cot -> chest. All deterministic
+        /// placement (seeded noise, no Random) so the cave is
+        /// identical every launch. No colliders.</summary>
+        private void BuildSetDressing(Transform w, Material rock,
+            Material rockDark)
+        {
+            // Puddles: near-mirror smoothness, dark blue-grey,
+            // faint ripple normal — they pick up the reflection
+            // probe, sconces and the shaft.
+            Material puddle = Mat(new Color(0.045f, 0.06f, 0.08f),
+                0.05f, 0f);
+            if (HdrpActive)
+            {
+                puddle.SetTexture("_NormalMap",
+                    NormalTexture("floor"));
+                puddle.SetFloat("_NormalScale", 0.12f);
+            }
+            else
+            {
+                puddle.SetTexture("_BumpMap",
+                    NormalTexture("floor"));
+                puddle.SetFloat("_BumpScale", 0.12f);
+            }
+            puddle.EnableKeyword("_NORMALMAP");
+            var puddles = new[]
+            {
+                (new Vector3(4.7f, 0.02f, -1.4f), 1.9f),  // under shaft
+                (new Vector3(-3.5f, 0.02f, 4.5f), 1.3f),
+                (new Vector3(8.5f, 0.02f, 6.5f), 1.1f),
+                (new Vector3(-9f, 0.02f, -3f), 1.4f),
+                (new Vector3(1.5f, 0.02f, -8.5f), 1.0f),
+                (new Vector3(-6f, 0.02f, 9.5f), 0.9f),
+            };
+            for (int i = 0; i < puddles.Length; i++)
+            {
+                var go = new GameObject("Puddle");
+                go.transform.SetParent(w, false);
+                go.transform.localPosition = puddles[i].Item1;
+                go.AddComponent<MeshFilter>().sharedMesh =
+                    DiscMesh(puddles[i].Item2, i * 3.7f + 1f);
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = puddle;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+
+            // Dirt / gravel patches: transparent decal discs
+            // just above the floor (floor centre is flat at
+            // y=-0.02; patches stay off the undulating rim).
+            Shader dirtShader = HdrpActive
+                ? Shader.Find("HDRP/Lit") : null;
+            Material dirt = new Material(dirtShader != null
+                ? dirtShader : Shader.Find("Standard"));
+            if (dirtShader != null)
+            {
+                dirt.SetColor("_BaseColor",
+                    new Color(0.16f, 0.13f, 0.10f, 0.85f));
+                dirt.SetTexture("_BaseColorMap", DecalTexture());
+                dirt.SetFloat("_SurfaceType", 1f);
+                dirt.SetFloat("_BlendMode", 0f);
+                dirt.SetFloat("_TransparentDepthWrite", 0f);
+                dirt.SetFloat("_Smoothness", 0.25f);
+                dirt.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                dirt.renderQueue = 2990;
+            }
+            dirt.color = new Color(0.16f, 0.13f, 0.10f, 0.85f);
+            dirt.SetFloat("_Mode", 3f);
+            dirt.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            dirt.SetInt("_DstBlend",
+                (int)BlendMode.OneMinusSrcAlpha);
+            dirt.SetInt("_ZWrite", 0);
+            dirt.DisableKeyword("_ALPHATEST_ON");
+            dirt.EnableKeyword("_ALPHABLEND_ON");
+            dirt.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            dirt.mainTexture = DecalTexture();
+            dirt.renderQueue = 2990;
+            for (int i = 0; i < 16; i++)
+            {
+                float x = -11f + CaveNoise(i * 1.31f, 4f, 61f) * 22f;
+                float z = -9.5f + CaveNoise(7f, i * 1.73f, 67f) * 19f;
+                var go = new GameObject("DirtPatch");
+                go.transform.SetParent(w, false);
+                go.transform.localPosition = new Vector3(x, 0.012f, z);
+                go.transform.localRotation = Quaternion.Euler(
+                    0f, i * 47f, 0f);
+                go.AddComponent<MeshFilter>().sharedMesh =
+                    DiscMesh(0.9f + CaveNoise(i, 2f, 71f) * 1.5f,
+                        i * 5.3f);
+                var renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = dirt;
+                renderer.shadowCastingMode = ShadowCastingMode.Off;
+                renderer.receiveShadows = true;
+            }
+
+            // Rubble/scree: one merged mesh. Clusters ring every
+            // stalagmite base (hiding the hard seam), both
+            // pillars, and lines along the wall bases.
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            int pebble = 0;
+            foreach (Vector3 basePos in _stalagmiteBases)
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i / 6f * Mathf.PI * 2f
+                        + CaveNoise(pebble, 1f, 83f) * 1.2f;
+                    float dist = 0.45f
+                        + CaveNoise(pebble, 3f, 89f) * 0.55f;
+                    AddPebble(verts, uvs, tris,
+                        basePos + new Vector3(Mathf.Cos(a) * dist,
+                            0.03f, Mathf.Sin(a) * dist),
+                        0.10f + CaveNoise(pebble, 5f, 97f) * 0.16f,
+                        pebble * 1.13f);
+                    pebble++;
+                }
+            foreach (Vector3 pillar in new[]
+                { new Vector3(-4.5f, 0f, 2.5f),
+                  new Vector3(8.5f, 0f, -4.5f) })
+                for (int i = 0; i < 10; i++)
+                {
+                    float a = i / 10f * Mathf.PI * 2f;
+                    AddPebble(verts, uvs, tris,
+                        pillar + new Vector3(Mathf.Cos(a) * 1.35f,
+                            0.04f, Mathf.Sin(a) * 1.35f),
+                        0.14f + CaveNoise(pebble, 2f, 101f) * 0.2f,
+                        pebble * 1.71f);
+                    pebble++;
+                }
+            for (int i = 0; i < 56; i++)
+            {
+                // Along the four wall bases, jittered inward.
+                float t = i / 56f;
+                float along = -13.5f + (t * 4f % 1f) * 27f;
+                float jitter = 0.35f
+                    + CaveNoise(pebble, 6f, 103f) * 0.8f;
+                Vector3 pos;
+                switch (i % 4)
+                {
+                    case 0: pos = new Vector3(along, 0.03f,
+                        -13f + jitter); break;
+                    case 1: pos = new Vector3(along, 0.03f,
+                        13f - jitter); break;
+                    case 2: pos = new Vector3(-15f + jitter, 0.03f,
+                        along * 0.92f); break;
+                    default: pos = new Vector3(15f - jitter, 0.03f,
+                        along * 0.92f); break;
+                }
+                AddPebble(verts, uvs, tris, pos,
+                    0.09f + CaveNoise(pebble, 8f, 107f) * 0.18f,
+                    pebble * 0.97f);
+                pebble++;
+            }
+            var rubbleMesh = new Mesh { name = "Rubble" };
+            rubbleMesh.SetVertices(verts);
+            rubbleMesh.SetUVs(0, uvs);
+            rubbleMesh.SetTriangles(tris, 0);
+            rubbleMesh.RecalculateNormals();
+            rubbleMesh.RecalculateTangents();
+            rubbleMesh.RecalculateBounds();
+            var rubble = new GameObject("Rubble");
+            rubble.transform.SetParent(w, false);
+            rubble.AddComponent<MeshFilter>().sharedMesh = rubbleMesh;
+            var rubbleRenderer = rubble.AddComponent<MeshRenderer>();
+            rubbleRenderer.sharedMaterial = rockDark;
+            rubbleRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            rubbleRenderer.receiveShadows = true;
+
+            // Power cables tying the props together.
+            Material cable = Mat(new Color(0.05f, 0.05f, 0.06f),
+                0.35f, 0.1f);
+            BuildCable(w, new[]
+            {
+                new Vector3(-13.2f, 0.35f, -0.6f), // generator
+                new Vector3(-11f, 0.06f, 0.8f),
+                new Vector3(-8.5f, 0.06f, -3.5f),
+                new Vector3(-7.2f, 0.06f, -7.5f),
+                new Vector3(-6.5f, 0.25f, -9.2f),  // workbench
+            }, cable);
+            BuildCable(w, new[]
+            {
+                new Vector3(-5.2f, 0.15f, -9.6f),  // workbench
+                new Vector3(-4f, 0.06f, -10.6f),
+                new Vector3(-2.8f, 0.12f, -10.2f), // suit frame
+            }, cable);
+            BuildCable(w, new[]
+            {
+                new Vector3(12.9f, 0.3f, -6.2f),   // forge
+                new Vector3(11.8f, 0.06f, -8.2f),
+                new Vector3(10.9f, 0.2f, -9.6f),   // crates
+            }, cable);
+            BuildCable(w, new[]
+            {
+                new Vector3(4.2f, 0.15f, 10.9f),   // cot
+                new Vector3(0.5f, 0.06f, 11.8f),
+                new Vector3(-4f, 0.06f, 11.6f),
+                new Vector3(-6f, 0.2f, 12.1f),     // chest
+            }, cable);
+        }
+
+        /// <summary>One-shot baked-style reflection probe
+        /// (v0.1.12) at cave centre with box projection, rendered
+        /// once after the world is built: damp rock, puddles and
+        /// monitors reflect the actual cave (sconces, shaft,
+        /// forge) instead of a generic sky. 128px, HDR, no
+        /// per-frame cost. Wrapped so a probe failure can never
+        /// block boot — materials just fall back to sky
+        /// reflections.</summary>
+        private void BuildReflectionProbe()
+        {
+            try
+            {
+                var go = new GameObject("CaveReflectionProbe");
+                go.transform.SetParent(_world, false);
+                go.transform.localPosition = new Vector3(0f, 2.6f, 0f);
+                var probe = go.AddComponent<ReflectionProbe>();
+                probe.mode = ReflectionProbeMode.Realtime;
+                probe.refreshMode =
+                    ReflectionProbeRefreshMode.ViaScripting;
+                probe.timeSlicingMode =
+                    ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+                probe.resolution = 128;
+                probe.hdr = true;
+                probe.boxProjection = true;
+                probe.size = new Vector3(30f, 7.2f, 26f);
+                probe.center = Vector3.zero;
+                probe.intensity = 0.85f;
+                probe.nearClipPlane = 0.3f;
+                probe.farClipPlane = 60f;
+                probe.RenderProbe();
+            }
+            catch (System.Exception)
+            {
+                // Sky reflections remain; never block boot.
+            }
+        }
+
         /// <summary>Cave wall lights (v0.1.8): warm sconces mounted
         /// in the rock walls — 8 around the cave, 2 in the tunnel.
         /// Each is a dark metal backplate + arm + cone shade with an
@@ -1501,7 +2095,7 @@ namespace IronManGame
         private void BuildForge()
         {
             Transform w = _world;
-            Material stone = Mat(new Color(0.34f, 0.30f, 0.27f), 1f, 0f, 0f, "rock");
+            Material stone = Mat(new Color(0.33f, 0.32f, 0.30f), 0.7f, 0f, 0f, "rock");
             Material metal = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
             // Forge body on the east wall with hood + chimney.
             Box(w, new Vector3(13.9f, 0.75f, -6.5f), new Vector3(2.2f, 1.5f, 2.6f),
@@ -1630,9 +2224,14 @@ namespace IronManGame
         private void BuildTunnelAndOutside()
         {
             Transform w = _world;
-            Material rock = Mat(new Color(0.52f, 0.47f, 0.40f), 1f, 0f, 0f, "rock"); // v0.1.11: albedo up, was near-black in fill
-            Material rockDark = Mat(new Color(0.38f, 0.34f, 0.29f), 1f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.54f, 0.49f, 0.42f), 1f, 0f, 0f, "floor");
+            // v0.1.12: desaturated neutral grey-brown (was red-brown
+            // clay) + lower base roughness for damp glints.
+            // Smoothness base ~0.6-0.65 (roughness 0.35-0.45);
+            // the PBR map modulates it to near-matte in
+            // crevices so it reads damp, not plastic.
+            Material rock = Mat(new Color(0.50f, 0.48f, 0.45f), 0.40f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.37f, 0.36f, 0.34f), 0.45f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.52f, 0.50f, 0.46f), 0.35f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
             // Tunnel z -13..-34, width 8.

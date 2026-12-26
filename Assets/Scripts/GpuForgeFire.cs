@@ -65,6 +65,12 @@ namespace IronManGame
         {
             try
             {
+                // ForgeFire.shader is a built-in-RP shader; in
+                // HDRP the CPU particle fire (HDRP/Particles/
+                // Unlit) runs instead. Compute sim unchanged
+                // for a future HDRP shader rewrite.
+                if (IronManGame.HdrpActive)
+                    return false;
                 if (!SystemInfo.supportsComputeShaders)
                     return false;
                 _compute = Resources.Load<ComputeShader>(
