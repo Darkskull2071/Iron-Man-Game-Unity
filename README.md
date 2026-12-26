@@ -1,4 +1,27 @@
-# Iron Man Game — Unity Port v0.1.6
+# Iron Man Game — Unity Port v0.1.7
+
+## v0.1.7
+
+**Bloom and color grading.** The forge, lamps, reactor, sky
+through the roof crack and the unibeam now actually glow, and
+the whole scene gets a filmic grade. Built-in RP has no
+post-processing stack in this project (and no package was
+added — downloads on the Ally stay small), so it's a custom
+shader (`Assets/Resources/Shaders/PostFX.shader`) driven from
+`OnRenderImage` by `Assets/Scripts/PostFX.cs`: soft-knee
+threshold prefilter at half res, 13-tap downsample chain,
+additive tent upsample, then a composite with ACES filmic
+tonemapping, slight saturation/contrast lift, a subtle warm
+tint, vignette, and a light FXAA (MSAA can't be relied on once
+an image effect owns the camera target). The camera renders
+HDR so emissives above 1.0 feed the bloom instead of clipping.
+Threshold/intensity are tuned conservative so the crepuscular
+shaft doesn't blow out. F2 tiers: Low = 3 bloom levels /
+gentler glow, Medium = 4, High = 5; every tier stays graded.
+The HUD and menus are a screen-space overlay, so they stay
+crisp and ungraded; the cave behind the title screen is
+graded. If the shader ever fails to load, PostFX disables
+itself and the game runs ungraded rather than black.
 
 ## v0.1.6
 

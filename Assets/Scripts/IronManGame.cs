@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.6) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.7) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.6";
+        public const string Version = "0.1.7";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -27,6 +27,7 @@ namespace IronManGame
         private CharacterController _controller;
         private Transform _head;
         private Camera _camera;
+        private PostFX _postFx;
         private Light _flashlight;
         private float _yaw = 180f;   // spawn faces -Z (toward the cave door)
         private float _pitch;
@@ -1147,6 +1148,16 @@ namespace IronManGame
             for (int i = 0; i < _shaftPieces.Count; i++)
                 _shaftPieces[i].SetActive(
                     _qualityLevel > 0 || i == 0 || i == 2);
+            // Bloom + grading (v0.1.7): Low keeps a shorter
+            // chain and gentler glow; every tier stays graded.
+            if (_postFx != null)
+            {
+                _postFx.Levels = _qualityLevel == 0 ? 3
+                    : _qualityLevel == 2 ? 5 : 4;
+                _postFx.BloomIntensity = _qualityLevel == 0 ? 0.45f
+                    : _qualityLevel == 2 ? 0.60f : 0.55f;
+                _postFx.Fxaa = true;
+            }
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;

@@ -340,7 +340,7 @@ namespace IronManGame
             mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             mat.renderQueue = 3000;
             mat.EnableKeyword("_EMISSION");
-            mat.SetColor("_EmissionColor", color * 0.7f);
+            mat.SetColor("_EmissionColor", color * 1.4f); // v0.1.7: beam/rings bloom
             _matCache[key] = mat;
             return mat;
         }
@@ -717,6 +717,8 @@ namespace IronManGame
             _camera.nearClipPlane = 0.08f;
             _camera.farClipPlane = 420f;
             _camera.fieldOfView = 72f;
+            _camera.allowHDR = true; // v0.1.7 bloom prefilter
+            _postFx = camGo.AddComponent<PostFX>();
             camGo.AddComponent<AudioListener>();
 
             var flashGo = new GameObject("Flashlight");
