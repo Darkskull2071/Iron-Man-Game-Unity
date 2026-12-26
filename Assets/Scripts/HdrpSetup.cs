@@ -582,7 +582,7 @@ namespace IronManGame
                 var names = new System.Collections.Generic
                     .List<string>();
                 foreach (GameObject go in
-                    FindObjectsOfType<GameObject>())
+                    FindObjectsByType<GameObject>(FindObjectsSortMode.None))
                 {
                     foreach (Component c in
                         go.GetComponents<Component>())

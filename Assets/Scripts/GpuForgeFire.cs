@@ -65,18 +65,20 @@ namespace IronManGame
         {
             try
             {
-                // ForgeFire.shader is a built-in-RP shader; in
-                // HDRP the CPU particle fire (HDRP/Particles/
-                // Unlit) runs instead. Compute sim unchanged
-                // for a future HDRP shader rewrite.
-                if (IronManGame.HdrpActive)
-                    return false;
+                // v0.1.18: HDRP gets its own ForwardOnly
+                // variant of the billboard shader
+                // (ForgeFireHDRP.shader); the compute sim is
+                // shared. If either shader fails to load or
+                // compile, Initialize returns false and the
+                // CPU ParticleSystem fire keeps running.
                 if (!SystemInfo.supportsComputeShaders)
                     return false;
                 _compute = Resources.Load<ComputeShader>(
                     "Shaders/ForgeFire");
                 Shader shader = Resources.Load<Shader>(
-                    "Shaders/ForgeFire");
+                    IronManGame.HdrpActive
+                        ? "Shaders/ForgeFireHDRP"
+                        : "Shaders/ForgeFire");
                 if (_compute == null || shader == null
                     || !shader.isSupported)
                     return false;
@@ -92,6 +94,11 @@ namespace IronManGame
                 _material = new Material(shader);
                 _material.hideFlags = HideFlags.HideAndDontSave;
                 _material.renderQueue = 3000; // before the shaft
+                // HDRP exposure/ACES eats more energy than the
+                // built-in path; scale up so flame cores clear
+                // the 1.1 bloom threshold without clipping white.
+                _material.SetFloat("_Intensity",
+                    IronManGame.HdrpActive ? 2.2f : 1.0f);
                 _quad = BuildQuad();
                 SetCount(3072); // Medium; ApplyQuality adjusts
                 _active = true;
@@ -145,6 +152,18 @@ namespace IronManGame
             int groups = (_count + ThreadGroupSize - 1)
                 / ThreadGroupSize;
             _compute.Dispatch(_kernel, groups, 1, 1);
+
+            // HDRP shader takes camera axes + time as uniforms
+            // (built-in shader ignores the extra sets).
+            Camera cam = Camera.main;
+            if (cam != null)
+            {
+                _material.SetVector("_CamRight",
+                    cam.transform.right);
+                _material.SetVector("_CamUp",
+                    cam.transform.up);
+            }
+            _material.SetFloat("_FireTime", Time.time);
 
             Graphics.DrawMeshInstancedIndirect(
                 _quad, 0, _material, _bounds, _args, 0, null,

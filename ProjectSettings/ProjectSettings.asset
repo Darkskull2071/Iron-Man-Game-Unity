@@ -12,7 +12,7 @@ PlayerSettings:
   defaultScreenWidthWeb: 1280
   defaultScreenHeightWeb: 720
   m_ActiveColorSpace: 1
-  bundleVersion: 0.1.17
+  bundleVersion: 0.1.18
   m_ActiveInputHandler: 2
   runInBackground: 1
   captureSingleScreen: 0

@@ -1,4 +1,22 @@
-# Iron Man Game — Unity Port v0.1.17
+# Iron Man Game — Unity Port v0.1.18
+
+## v0.1.18
+
+**GPU fire particles (HDRP).** The compute-simulated forge fire
+(ForgeFire.compute: buoyancy, sway, taper, respawn, embers) stood
+down under HDRP since v0.1.12 because its billboard shader was
+built-in-RP only; the CPU ParticleSystem fire ran instead. Now
+Assets/Resources/Shaders/ForgeFireHDRP.shader renders the same
+particle buffer as instanced billboards in an HDRP ForwardOnly
+transparent pass — same procedural teardrop sprite and
+white-yellow -> orange -> deep-red ramp, intensity scaled for
+HDRP exposure so cores clear the 1.1 bloom threshold. Counts by
+F2 tier unchanged (Low 768 / Medium 3072 / High 6144, the
+v0.1.11 anti-white-egg tuning). CPU fire still disables only
+after GPU init succeeds, and returns automatically if the shader
+or compute fails to load. No new packages — nothing extra to
+import on update. Also: FindObjectsOfType deprecation and
+PlayerBody unreachable-code warnings cleaned up.
 
 ## v0.1.17
 
