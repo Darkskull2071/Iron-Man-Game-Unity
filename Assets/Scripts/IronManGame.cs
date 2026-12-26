@@ -1141,6 +1141,21 @@ namespace IronManGame
             // Deterministic sun map size (shadowResolution alone is
             // platform-relative). Cascades subdivide this map.
             if (_sun != null) _sun.shadowCustomResolution = sunShadowMap;
+            // Crepuscular rays (v0.1.6): Low keeps the outer glow +
+            // core shaft and thins the dust; Medium/High get the
+            // mid cone and all four slim ray streaks.
+            for (int i = 0; i < _shaftPieces.Count; i++)
+                _shaftPieces[i].SetActive(
+                    _qualityLevel > 0 || i == 0 || i == 2);
+            if (_shaftDust != null)
+            {
+                ParticleSystem.MainModule dustMain = _shaftDust.main;
+                dustMain.maxParticles = _qualityLevel == 0 ? 45 : 110;
+                ParticleSystem.EmissionModule dustEmission =
+                    _shaftDust.emission;
+                dustEmission.rateOverTime =
+                    dustMain.maxParticles / 9f;
+            }
         }
     }
 }

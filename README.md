@@ -2,7 +2,18 @@
 
 ## v0.1.6
 
-**Full PBR maps, player model removed, fully automatic updates.**
+**Full PBR maps, player model removed, fully automatic updates,
+crepuscular rays.**
+
+- **Crepuscular rays:** god rays now stream through the cave roof
+  crack — nested additive light shafts along the sun direction
+  with silhouette edge fade, length fade, and slow animated
+  streaks (custom `IronMan/LightShaft` shader in
+  `Assets/Resources/Shaders/`), plus the dust motes drifting in
+  the beam. Built-in RP has no volumetrics, so this is a fake,
+  but a soft one: no hard cone outline, no collider, no shadow.
+  F2 Low keeps the outer glow + core and thins the dust;
+  Medium/High add the mid cone and four slim ray streaks.
 
 - **PBR texture maps:** every procedural surface now also gets a
   metallic/smoothness map (Unity Standard packing: RGB metallic,

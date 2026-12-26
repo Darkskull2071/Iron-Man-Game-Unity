@@ -26,6 +26,12 @@ namespace IronManGame
         private Mesh _coneDownMesh;
         private Mesh _coneUpMesh;
         private Transform _world;
+        // Crepuscular-ray shaft pieces (v0.1.6): index 0 = outer
+        // cone, 1 = core, 2+ = slim ray streaks. ApplyQuality()
+        // trims the list on Low.
+        private readonly List<GameObject> _shaftPieces =
+            new List<GameObject>();
+        private ParticleSystem _shaftDust;
 
         // ---------------------------------------------------------- materials
 
@@ -754,6 +760,145 @@ namespace IronManGame
             ApplyLook();
         }
 
+        // ------------------------------------------------- light shaft
+
+        /// <summary>Crepuscular rays (v0.1.6): nested additive
+        /// frustums from the roof crack down the sun direction to
+        /// the floor patch, plus slim offset streak shafts. Built-in
+        /// RP has no volumetrics, so the IronMan/LightShaft shader
+        /// (Resources/Shaders) fakes it: silhouette edge fade,
+        /// length fade, slow animated streaks. Falls back to an
+        /// additive Standard material if the shader is missing.
+        /// Geometry is authored in world space: crack centre
+        /// (1.3, 7.2, 4.1), sun dir (0.355, -0.743, -0.567), floor
+        /// patch ~(4.74, 0, -1.39).</summary>
+        private void BuildLightShaft(Transform w)
+        {
+            var top = new Vector3(1.3f, 7.15f, 4.1f);
+            var bottom = new Vector3(4.74f, 0.05f, -1.39f);
+            var warm = new Color(1f, 0.93f, 0.78f);
+
+            // Outer glow, mid, bright core.
+            ShaftPiece(w, top, bottom, 1.85f, 1.55f, 2.75f, 2.35f,
+                warm, 0.16f, 14f, 0.30f);
+            ShaftPiece(w, top, bottom, 1.35f, 1.12f, 2.05f, 1.75f,
+                warm, 0.20f, 18f, 0.38f);
+            ShaftPiece(w, top, bottom, 0.85f, 0.70f, 1.35f, 1.15f,
+                warm, 0.26f, 22f, 0.45f);
+
+            // Slim separate rays, offset inside the crack so the
+            // beam breaks into crepuscular bands. Their floor ends
+            // follow the same sun slope (dx/dy, dz/dy of the shaft).
+            Vector3 slope = (bottom - top) / (top.y - bottom.y);
+            foreach (Vector3 off in new[]
+            {
+                new Vector3(-1.05f, 0f, 0.75f),
+                new Vector3(0.95f, 0f, 0.55f),
+                new Vector3(-0.35f, 0f, -0.95f),
+                new Vector3(1.15f, 0f, -0.65f)
+            })
+            {
+                Vector3 t = top + off;
+                Vector3 b = t + slope * (top.y - bottom.y);
+                b.y = bottom.y;
+                ShaftPiece(w, t, b, 0.42f, 0.36f, 0.62f, 0.54f,
+                    warm, 0.30f, 6f, 0.55f);
+            }
+        }
+
+        private void ShaftPiece(Transform w, Vector3 top, Vector3 bottom,
+            float topRx, float topRz, float botRx, float botRz,
+            Color color, float intensity, float streaks,
+            float streakStrength)
+        {
+            const int seg = 28;
+            var verts = new List<Vector3>();
+            var normals = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            // Two rings (floor end v=0, crack end v=1), duplicated
+            // seam vertex so uv.x wraps cleanly for the streaks.
+            for (int ring = 0; ring < 2; ring++)
+            {
+                Vector3 c = ring == 0 ? bottom : top;
+                float rx = ring == 0 ? botRx : topRx;
+                float rz = ring == 0 ? botRz : topRz;
+                for (int i = 0; i <= seg; i++)
+                {
+                    float a = i / (float)seg * Mathf.PI * 2f;
+                    float cos = Mathf.Cos(a), sin = Mathf.Sin(a);
+                    verts.Add(new Vector3(
+                        c.x + cos * rx, c.y, c.z + sin * rz));
+                    normals.Add(new Vector3(cos, 0f, sin));
+                    uvs.Add(new Vector2(i / (float)seg, ring));
+                }
+            }
+            for (int i = 0; i < seg; i++)
+            {
+                int b0 = i, b1 = i + 1;
+                int t0 = i + seg + 1, t1 = i + seg + 2;
+                tris.Add(b0); tris.Add(t0); tris.Add(b1);
+                tris.Add(b1); tris.Add(t0); tris.Add(t1);
+            }
+            var mesh = new Mesh { name = "LightShaft" };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+
+            var go = new GameObject("LightShaft");
+            go.transform.SetParent(w, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = ShaftMaterial(
+                color, intensity, streaks, streakStrength);
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            _shaftPieces.Add(go);
+        }
+
+        private Material ShaftMaterial(Color color, float intensity,
+            float streaks, float streakStrength)
+        {
+            Shader shader = Resources.Load<Shader>("Shaders/LightShaft");
+            if (shader == null) shader = Shader.Find("IronMan/LightShaft");
+            Material mat;
+            if (shader != null)
+            {
+                mat = new Material(shader);
+                mat.SetColor("_Color", color);
+                mat.SetFloat("_Intensity", intensity);
+                mat.SetFloat("_Streaks", streaks);
+                mat.SetFloat("_StreakStrength", streakStrength);
+                mat.SetFloat("_Speed", 0.25f);
+            }
+            else
+            {
+                // Fallback: additive Standard, no edge fade. Still
+                // reads as a beam at low alpha; never a hard crash.
+                mat = new Material(Shader.Find("Standard"))
+                {
+                    color = new Color(color.r, color.g, color.b,
+                        intensity * 0.5f)
+                };
+                mat.SetFloat("_Mode", 3f);
+                mat.SetInt("_SrcBlend", (int)BlendMode.One);
+                mat.SetInt("_DstBlend", (int)BlendMode.One);
+                mat.SetInt("_ZWrite", 0);
+                mat.DisableKeyword("_ALPHATEST_ON");
+                mat.EnableKeyword("_ALPHABLEND_ON");
+                mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", color * intensity);
+            }
+            // After opaque + most transparents, before HUD (canvas
+            // overlay draws last regardless). No collider is ever
+            // added, so raycasts/interaction are unaffected.
+            mat.renderQueue = 3050;
+            return mat;
+        }
+
         // ---------------------------------------------------------- cave
 
         private void BuildCave()
@@ -818,8 +963,10 @@ namespace IronManGame
             spot.range = 15f;
             spot.spotAngle = 42f;
             spot.shadows = LightShadows.None;
-            // Dust motes in the beam.
-            MakeParticles(w, new Vector3(2.9f, 3.35f, 1.55f),
+            // Crepuscular rays through the crack (v0.1.6) + the
+            // dust motes drifting inside them.
+            BuildLightShaft(w);
+            _shaftDust = MakeParticles(w, new Vector3(2.9f, 3.35f, 1.55f),
                 new Color(1f, 0.94f, 0.80f, 0.55f), 0.045f, 9f, 0.06f, 110, 40f);
             // Bounce fill: three warm points high in the cave.
             foreach (Vector3 p in new[]
