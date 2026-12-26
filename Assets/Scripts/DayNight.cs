@@ -161,7 +161,7 @@ namespace IronManGame
                 new Color(0.23f, 0.20f, 0.16f),
                 new Color(0.26f, 0.18f, 0.13f),
                 dayFactor, sunsetFactor);
-            RenderSettings.ambientIntensity = 1.05f;
+            RenderSettings.ambientIntensity = 1.12f;
             RenderSettings.fogColor = horizon * 0.92f;
             RenderSettings.fogDensity = Mathf.Lerp(
                 0.005f, 0.0038f, dayFactor);

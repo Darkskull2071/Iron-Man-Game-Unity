@@ -31,9 +31,10 @@ namespace IronManGame
         public float Threshold = 0.80f;
         public float SoftKnee = 0.55f;
         public float BloomIntensity = 0.55f;
-        // v0.1.9: 1.10 -> 1.25, cave read a touch too dark.
+        // v0.1.9: 1.10 -> 1.25; v0.1.10: -> 1.35 (his project
+        // is Gamma colour space; cave still read dark in shot).
         // ACES shoulder keeps shaft/emissive highlights in check.
-        public float Exposure = 1.25f;
+        public float Exposure = 1.35f;
         public float Saturation = 1.08f;
         public float Contrast = 1.05f;
         public float Vignette = 0.28f;

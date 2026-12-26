@@ -716,7 +716,7 @@ namespace IronManGame
             RenderSettings.ambientSkyColor = new Color(0.42f, 0.44f, 0.48f);
             RenderSettings.ambientEquatorColor = new Color(0.39f, 0.35f, 0.30f);
             RenderSettings.ambientGroundColor = new Color(0.23f, 0.20f, 0.16f);
-            RenderSettings.ambientIntensity = 1.05f;
+            RenderSettings.ambientIntensity = 1.12f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
             RenderSettings.fogColor = new Color(0.62f, 0.70f, 0.80f);

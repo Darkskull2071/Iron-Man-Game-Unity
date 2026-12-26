@@ -1,4 +1,16 @@
-# Iron Man Game — Unity Port v0.1.9
+# Iron Man Game — Unity Port v0.1.10
+
+## v0.1.10
+
+**Hotfix: sky shader compile fix.** v0.1.9's atmospheric sky
+used the GLSL name `fract()` where HLSL/D3D11 wants `frac()`,
+so the sky rendered pink/magenta through the roof crack.
+Fixed all three occurrences and audited every shader/compute
+file (SkyAtmosphere, PostFX, LightShaft, ForgeFire shader +
+compute) for other GLSL-isms — none found; the rest already
+used HLSL `frac`/`lerp`/`tex2D`. Also a small brightness
+lift (exposure 1.25 → 1.35, ambient intensity 1.05 → 1.12)
+since the cave still read dark away from the sun shaft.
 
 ## v0.1.9
 

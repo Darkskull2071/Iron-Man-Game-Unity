@@ -77,17 +77,17 @@ Shader "IronMan/SkyAtmosphere"
             // iq-style hash without sine (cheap, no banding).
             float Hash13(float3 p)
             {
-                p = fract(p * 0.3183099
+                p = frac(p * 0.3183099
                     + float3(0.11, 0.17, 0.13));
                 p *= 17.0;
-                return fract(p.x * p.y * p.z
+                return frac(p.x * p.y * p.z
                     * (p.x + p.y + p.z));
             }
 
             float Noise3(float3 p)
             {
                 float3 i = floor(p);
-                float3 f = fract(p);
+                float3 f = frac(p);
                 f = f * f * (3.0 - 2.0 * f);
                 return lerp(
                     lerp(lerp(Hash13(i),
