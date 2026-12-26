@@ -153,20 +153,20 @@ namespace IronManGame
             // floor is the slate colour nearly unscaled.
             RenderSettings.ambientSkyColor = Palette(
                 new Color(0.10f, 0.14f, 0.22f),
-                new Color(0.38f, 0.47f, 0.63f),
+                new Color(0.57f, 0.71f, 0.95f),
                 new Color(0.40f, 0.36f, 0.42f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientEquatorColor = Palette(
                 new Color(0.08f, 0.11f, 0.18f),
-                new Color(0.34f, 0.39f, 0.48f),
+                new Color(0.51f, 0.59f, 0.72f),
                 new Color(0.42f, 0.34f, 0.32f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientGroundColor = Palette(
                 new Color(0.06f, 0.06f, 0.09f),
-                new Color(0.42f, 0.31f, 0.20f),
+                new Color(0.63f, 0.47f, 0.30f),
                 new Color(0.36f, 0.24f, 0.16f),
                 dayFactor, sunsetFactor);
-            RenderSettings.ambientIntensity = 1.30f;
+            RenderSettings.ambientIntensity = 1.60f;
             // Exp2 haze (v0.1.12): subtle in the cave, depth
             // cueing in the valley; colour dimmed from horizon
             // so the cave interior doesn't wash blue.
@@ -203,7 +203,7 @@ namespace IronManGame
             if (_sunSpot != null)
             {
                 _sunSpot.color = shaftColor;
-                _sunSpot.intensity = (HdrpActive ? 6000f : 1.35f)
+                _sunSpot.intensity = (HdrpActive ? 20000f : 1.35f)
                     * shaftFactor;
             }
             // Real god rays (v0.1.11): PostFX radial-blurs the

@@ -42,7 +42,7 @@ namespace IronManGame
 
         /// <summary>Built-in point intensity -> HDRP candela.</summary>
         public static float PointLightScale =>
-            HdrpActive ? 300f : 1f;
+            HdrpActive ? 900f : 1f;
 
         private const string HdrpAsm =
             "Unity.RenderPipelines.HighDefinition.Runtime";
@@ -57,6 +57,8 @@ namespace IronManGame
         // wrong instead of silently leaving black defaults.
         private static readonly System.Collections.Generic.List<string>
             _hdrpMisses = new System.Collections.Generic.List<string>();
+        private static readonly System.Collections.Generic.List<string>
+            _hdrpHits = new System.Collections.Generic.List<string>();
 
         private static Type FindType(string fullName, string asm)
         {
@@ -269,32 +271,49 @@ namespace IronManGame
                 // registered sky types.
                 object env = AddOverride(profile,
                     hd + "VisualEnvironment");
-                SetParam(env, "skyType", 2);
-                SetParam(env, "cloudType", 1); // volumetric clouds
-                SetParam(env, "ambientMode", 1); // static ambient
+                // SkyType: None 0, HDRI 1, PhysicallyBased 2.
+                SetParamAny(env, 2, "skyType", "sky");
+                // CloudType: None 0, Simple 1, Volumetric 2
+                // (v0.1.12-14 set 1 = simple clouds; volumetric
+                // is the point of HDRP here).
+                SetParamAny(env, 2, "cloudType", "cloudsType");
+                // AmbientMode: Dynamic 0, Static 1.
+                SetParamAny(env, 1, "ambientMode",
+                    "ambientLightingMode");
                 // #101824 family, scaled ~5x: in HDRP physical
                 // units the raw hex is effectively black (v0.1.14
                 // black-cave hotfix). Still cool slate vs warm
                 // sconces, just visible.
-                SetParam(env, "staticAmbientColor",
-                    new Color(0.30f, 0.42f, 0.62f));
+                // v0.1.15: another ~3x. Cave still far too
+                // dark in Tucker's v0.1.14 shot; overshoot and
+                // let ACES roll off.
+                SetParamAny(env,
+                    new Color(0.90f, 1.26f, 1.86f),
+                    "staticAmbientColor", "ambientColor",
+                    "staticLightingSkyAmbientColor");
                 object sky = AddOverride(profile,
                     hd + "PhysicallyBasedSky");
-                SetParam(sky, "aerosolDensity", 0.6f);
-                SetParam(sky, "aerosolAnisotropy", 0.76f);
+                SetParamAny(sky, 0.6f, "aerosolDensity");
+                SetParamAny(sky, 0.76f, "aerosolAnisotropy");
+                SetParamAny(sky, 1.2f, "exposure",
+                    "skyExposure");
                 object clouds = AddOverride(profile,
                     hd + "VolumetricClouds");
-                SetParam(clouds, "enable", true);
-                SetParam(clouds, "densityMultiplier", 0.6f);
-                SetParam(clouds, "shapeFactor", 0.55f);
-                SetParam(clouds, "erosionFactor", 0.45f);
+                SetParamAny(clouds, true, "enable", "enabled");
+                SetParamAny(clouds, 0.6f, "densityMultiplier");
+                SetParamAny(clouds, 0.55f, "shapeFactor");
+                SetParamAny(clouds, 0.45f, "erosionFactor");
 
                 object fog = AddOverride(profile, hd + "Fog");
-                SetParam(fog, "enabled", true);
-                SetParam(fog, "meanFreePath", 55f);
-                SetParam(fog, "baseHeight", -2f);
-                SetParam(fog, "maximumHeight", 14f);
-                SetParam(fog, "anisotropy", 0.55f);
+                SetParamAny(fog, true, "enabled", "enable");
+                SetParamAny(fog, 55f, "meanFreePath");
+                SetParamAny(fog, -2f, "baseHeight");
+                SetParamAny(fog, 14f, "maximumHeight",
+                    "maxHeight");
+                SetParamAny(fog, 0.55f, "anisotropy");
+                SetParamAny(fog,
+                    new Color(0.55f, 0.62f, 0.72f),
+                    "albedo", "color", "fogColor");
 
                 object exposure = AddOverride(profile,
                     hd + "Exposure");
@@ -304,51 +323,66 @@ namespace IronManGame
                 // exposure clamped EV 3.5..11 adapts cave<->valley;
                 // fixedExposure 6.5 is the fallback if the mode
                 // field name ever misses.
-                SetParam(exposure, "mode", 1); // automatic
-                SetParam(exposure, "fixedExposure", 6.5f);
-                SetParam(exposure, "limitMin", 3.5f);
-                SetParam(exposure, "limitMax", 11f);
-                SetParam(exposure, "compensation", 0.5f);
+                // v0.1.15: FIXED exposure as primary.
+                // Automatic (v0.1.14) either did not apply
+                // (field-name miss) or clamped dark; fixed
+                // EV 4.25 is very bright for an interior and
+                // ACES rolls off the highlights. ExposureMode:
+                // Fixed 0, Automatic 1, AutomaticHistogram 2.
+                SetParamAny(exposure, 0, "mode",
+                    "exposureMode");
+                SetParamAny(exposure, 4.25f, "fixedExposure",
+                    "fixedExposureValue");
+                SetParamAny(exposure, 2.5f, "limitMin",
+                    "minExposure", "exposureLimitMin");
+                SetParamAny(exposure, 11f, "limitMax",
+                    "maxExposure", "exposureLimitMax");
+                SetParamAny(exposure, 0.5f, "compensation",
+                    "exposureCompensation");
 
                 object tonemap = AddOverride(profile,
                     hd + "Tonemapping");
-                SetParam(tonemap, "mode", 2); // ACES
+                SetParamAny(tonemap, 2, "mode",
+                    "tonemappingMode"); // ACES
 
                 object bloom = AddOverride(profile, hd + "Bloom");
-                SetParam(bloom, "threshold", 1.1f);
-                SetParam(bloom, "intensity", 0.22f);
-                SetParam(bloom, "scatter", 0.6f);
+                SetParamAny(bloom, 1.1f, "threshold");
+                SetParamAny(bloom, 0.22f, "intensity");
+                SetParamAny(bloom, 0.6f, "scatter");
 
                 object ssao = AddOverride(profile,
                     hd + "ScreenSpaceAmbientOcclusion");
-                SetParam(ssao, "intensity", 0.75f);
-                SetParam(ssao, "directLightingStrength", 0.35f);
-                SetParam(ssao, "radius", 0.55f);
-                SetParam(ssao, "quality", 1); // medium
+                SetParamAny(ssao, 0.75f, "intensity");
+                SetParamAny(ssao, 0.35f,
+                    "directLightingStrength");
+                SetParamAny(ssao, 0.55f, "radius");
+                SetParamAny(ssao, 1, "quality"); // medium
 
                 object color = AddOverride(profile,
                     hd + "ColorAdjustments");
-                SetParam(color, "postExposure", 0.35f);
-                SetParam(color, "contrast", -4f);
-                SetParam(color, "saturation", 2f);
+                SetParamAny(color, 0.5f, "postExposure");
+                SetParamAny(color, -4f, "contrast");
+                SetParamAny(color, 2f, "saturation");
 
                 object vignette = AddOverride(profile,
                     hd + "Vignette");
-                SetParam(vignette, "intensity", 0.28f);
-                SetParam(vignette, "smoothness", 0.55f);
+                SetParamAny(vignette, 0.28f, "intensity");
+                SetParamAny(vignette, 0.55f, "smoothness");
 
                 object indirect = AddOverride(profile,
                     hd + "IndirectLightingController");
-                SetParam(indirect, "indirectDiffuseLightingMultiplier",
-                    1.8f);
-                SetParam(indirect, "reflectionLightingMultiplier",
-                    1.4f);
+                SetParamAny(indirect, 2.5f,
+                    "indirectDiffuseLightingMultiplier",
+                    "indirectDiffuseMultiplier");
+                SetParamAny(indirect, 2.0f,
+                    "reflectionLightingMultiplier",
+                    "reflectionMultiplier");
+                Debug.Log("HDRP volume applied (" + _hdrpHits.Count
+                    + "): " + string.Join(", ", _hdrpHits));
                 if (_hdrpMisses.Count > 0)
                     Debug.LogWarning("HDRP reflection misses ("
                         + _hdrpMisses.Count + "): "
                         + string.Join(", ", _hdrpMisses));
-                else
-                    Debug.Log("HDRP volume: all overrides applied.");
             }
             catch (Exception e)
             {
@@ -387,13 +421,14 @@ namespace IronManGame
 
         /// <summary>Set a VolumeParameter field: overrideState +
         /// value, handling enum parameters by int.</summary>
-        private static void SetParam(object component, string name,
-            object value)
+        private static bool SetParam(object component, string name,
+            object value, bool logMiss = true)
         {
             if (component == null)
             {
-                _hdrpMisses.Add(name + " (override missing)");
-                return;
+                if (logMiss)
+                    _hdrpMisses.Add(name + " (override missing)");
+                return false;
             }
             try
             {
@@ -401,16 +436,18 @@ namespace IronManGame
                     BindingFlags.Public | BindingFlags.Instance);
                 if (f == null)
                 {
-                    _hdrpMisses.Add(component.GetType().Name
-                        + "." + name);
-                    return;
+                    if (logMiss)
+                        _hdrpMisses.Add(component.GetType().Name
+                            + "." + name);
+                    return false;
                 }
                 object param = f.GetValue(component);
                 if (param == null)
                 {
-                    _hdrpMisses.Add(component.GetType().Name
-                        + "." + name + " (null param)");
-                    return;
+                    if (logMiss)
+                        _hdrpMisses.Add(component.GetType().Name
+                            + "." + name + " (null param)");
+                    return false;
                 }
                 SetMember(param, "overrideState", true);
                 FieldInfo vf = param.GetType().GetField("value",
@@ -420,12 +457,31 @@ namespace IronManGame
                         ConvertValue(value, vf.FieldType));
                 else
                     SetMember(param, "value", value);
+                _hdrpHits.Add(component.GetType().Name + "." + name);
+                return true;
             }
             catch (Exception e)
             {
-                _hdrpMisses.Add(component.GetType().Name + "."
-                    + name + " (" + e.GetType().Name + ")");
+                if (logMiss)
+                    _hdrpMisses.Add(component.GetType().Name + "."
+                        + name + " (" + e.GetType().Name + ")");
+                return false;
             }
+        }
+
+        /// <summary>v0.1.15: try candidate field names for one
+        /// HDRP 17 volume parameter (names shifted across HDRP
+        /// versions); log a miss only if every candidate fails,
+        /// and log which name actually landed.</summary>
+        private static void SetParamAny(object component,
+            object value, params string[] names)
+        {
+            foreach (string name in names)
+                if (SetParam(component, name, value, false))
+                    return;
+            _hdrpMisses.Add((component == null ? "?"
+                : component.GetType().Name)
+                + ".[" + string.Join("|", names) + "]");
         }
 
         /// <summary>Local volumetric fog in the sun shaft

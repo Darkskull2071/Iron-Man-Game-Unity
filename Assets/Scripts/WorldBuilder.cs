@@ -354,7 +354,7 @@ namespace IronManGame
                     // Nits-ish scale so bloom threshold 1.1
                     // catches bulbs/reactor like built-in did.
                     mat.SetFloat("_EmissiveIntensity",
-                        emission * 5f);
+                        emission * 12f);
                     mat.EnableKeyword("_EMISSIVE_COLOR_MAP");
                 }
             }
@@ -421,7 +421,7 @@ namespace IronManGame
                 mat.SetFloat("_Metallic", 0f);
                 mat.SetFloat("_Smoothness", 0.6f);
                 mat.SetColor("_EmissiveColor", color);
-                mat.SetFloat("_EmissiveIntensity", 7f);
+                mat.SetFloat("_EmissiveIntensity", 18f);
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.renderQueue = 3000;
             }
@@ -833,10 +833,15 @@ namespace IronManGame
             // — never pure-black shadows — with a warm ground
             // bounce. DayNight.cs drives these per-frame; keep
             // the day values in sync.
-            RenderSettings.ambientSkyColor = new Color(0.38f, 0.47f, 0.63f);
-            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.39f, 0.48f);
-            RenderSettings.ambientGroundColor = new Color(0.42f, 0.31f, 0.20f);
-            RenderSettings.ambientIntensity = 1.30f;
+            // v0.1.15 fallback ambient up too (HDRP static
+            // ambient may ignore RenderSettings; harmless if
+            // so, guaranteed fill if not).
+            RenderSettings.ambientSkyColor = new Color(0.57f, 0.71f, 0.95f);
+            RenderSettings.ambientEquatorColor = new Color(0.51f, 0.59f, 0.72f);
+            RenderSettings.ambientGroundColor = new Color(0.63f, 0.47f, 0.30f);
+            RenderSettings.ambientIntensity = 1.60f;
+            RenderSettings.ambientLight =
+                new Color(0.45f, 0.55f, 0.75f);
             RenderSettings.reflectionIntensity = 1.1f;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
@@ -881,7 +886,7 @@ namespace IronManGame
             _flashlight = flashGo.AddComponent<Light>();
             _flashlight.type = LightType.Spot;
             _flashlight.color = new Color(1f, 0.93f, 0.80f);
-            _flashlight.intensity = HdrpActive ? 2500f : 1.7f;
+            _flashlight.intensity = HdrpActive ? 8000f : 1.7f;
             _flashlight.range = 26f;
             _flashlight.spotAngle = 52f;
             _flashlight.shadows = LightShadows.None;
@@ -1080,9 +1085,9 @@ namespace IronManGame
             // Smoothness base ~0.6-0.65 (roughness 0.35-0.45);
             // the PBR map modulates it to near-matte in
             // crevices so it reads damp, not plastic.
-            Material rock = Mat(new Color(0.50f, 0.48f, 0.45f), 0.40f, 0f, 0f, "rock");
-            Material rockDark = Mat(new Color(0.37f, 0.36f, 0.34f), 0.45f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.52f, 0.50f, 0.46f), 0.35f, 0f, 0f, "floor");
+            Material rock = Mat(new Color(0.58f, 0.56f, 0.53f), 0.40f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.45f, 0.44f, 0.42f), 0.45f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.60f, 0.58f, 0.54f), 0.35f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
@@ -1145,7 +1150,7 @@ namespace IronManGame
             var spot = spotGo.AddComponent<Light>();
             spot.type = LightType.Spot;
             spot.color = new Color(1f, 0.93f, 0.78f);
-            spot.intensity = HdrpActive ? 6000f : 1.35f;
+            spot.intensity = HdrpActive ? 20000f : 1.35f;
             HdrpLightVolumetrics(spot, 1.2f);
             spot.range = 16f;
             spot.spotAngle = 38f;
@@ -1177,14 +1182,16 @@ namespace IronManGame
                 new Vector3(0f, 5.9f, 7.5f)
             })
                 _bounceLights.Add(PointLight(w, p,
-                    new Color(1f, 0.82f, 0.62f), 0.60f, 19f));
+                    new Color(1f, 0.82f, 0.62f),
+                    HdrpActive ? 1.60f : 0.60f, 25f));
             foreach (Vector3 p in new[]
             {
                 new Vector3(10.5f, 1.2f, -6.5f),  // forge bounce
                 new Vector3(-8.5f, 1.2f, -8.5f)   // workbench bounce
             })
                 _bounceLights.Add(PointLight(w, p,
-                    new Color(1f, 0.74f, 0.50f), 0.45f, 13f));
+                    new Color(1f, 0.74f, 0.50f),
+                    HdrpActive ? 1.20f : 0.45f, 18f));
 
             // Procedural cave shell (v0.1.8): noise-displaced
             // wall/ceiling/floor meshes replace the old primitive
@@ -2229,9 +2236,9 @@ namespace IronManGame
             // Smoothness base ~0.6-0.65 (roughness 0.35-0.45);
             // the PBR map modulates it to near-matte in
             // crevices so it reads damp, not plastic.
-            Material rock = Mat(new Color(0.50f, 0.48f, 0.45f), 0.40f, 0f, 0f, "rock");
-            Material rockDark = Mat(new Color(0.37f, 0.36f, 0.34f), 0.45f, 0f, 0f, "rock");
-            Material floor = Mat(new Color(0.52f, 0.50f, 0.46f), 0.35f, 0f, 0f, "floor");
+            Material rock = Mat(new Color(0.58f, 0.56f, 0.53f), 0.40f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.45f, 0.44f, 0.42f), 0.45f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.60f, 0.58f, 0.54f), 0.35f, 0f, 0f, "floor");
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
             // Tunnel z -13..-34, width 8.

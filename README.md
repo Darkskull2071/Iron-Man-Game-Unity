@@ -1,4 +1,17 @@
-# Iron Man Game — Unity Port v0.1.14
+# Iron Man Game — Unity Port v0.1.15
+
+## v0.1.15
+
+**Hotfix: HDRP lighting round 2.** v0.1.14 was still far too
+dark (sconce pools visible, cave black, no shaft). Overshoot
+this time: FIXED exposure EV 4.25 as primary (automatic may not
+have applied), point-light scale 300 → 900 cd per authored unit
+(sconces ~1,530 cd), crack spot 6,000 → 20,000 cd, flashlight
+8,000 cd, slate ambient another ~3x, indirect multiplier 2.5,
+bounce fills stronger/wider, emissive intensity up, rock albedo
+lightened. Volume override field names now try candidate
+fallbacks per parameter (HDRP 17 name shifts) and the Console
+logs which names landed. Cloud type corrected to volumetric.
 
 ## v0.1.14
 
