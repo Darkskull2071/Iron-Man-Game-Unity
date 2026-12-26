@@ -1,4 +1,4 @@
-# Iron Man Game — Unity Port v0.1.0
+# Iron Man Game — Unity Port v0.1.1
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
 Spawn in a cave, build the Mark I from scrap, burn through the steel
@@ -7,6 +7,12 @@ outside workshop and fly the rings to the beacon.
 
 No Marvel assets, logos or dialogue. Models are Kenney CC0
 (www.kenney.nl) — license files in `Assets/Models/`.
+
+## v0.1.1
+
+Fixes a first-Play `MissingComponentException`: the HUD root object
+now gets a `RectTransform` (all code-built UI objects do), so the
+Console stays clean.
 
 ## What you need
 

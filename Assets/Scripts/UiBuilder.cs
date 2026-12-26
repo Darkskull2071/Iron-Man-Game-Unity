@@ -48,6 +48,8 @@ namespace IronManGame
             Vector2 anchorMax, Vector2 pos, Vector2 size, Vector2 pivot)
         {
             var rt = go.GetComponent<RectTransform>();
+            if (rt == null)
+                rt = go.AddComponent<RectTransform>();
             rt.anchorMin = anchorMin;
             rt.anchorMax = anchorMax;
             rt.pivot = pivot;
@@ -61,7 +63,7 @@ namespace IronManGame
             TextAnchor align = TextAnchor.MiddleCenter, bool bold = false,
             Color color = default(Color))
         {
-            var go = new GameObject("Text");
+            var go = new GameObject("Text", typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var label = go.AddComponent<Text>();
             label.font = UiFont();
@@ -85,7 +87,7 @@ namespace IronManGame
         private Button MakeButton(Transform parent, string text, Vector2 pos,
             UnityEngine.Events.UnityAction onClick, float width = 320f)
         {
-            var go = new GameObject("Button_" + text);
+            var go = new GameObject("Button_" + text, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
             image.color = new Color(0.10f, 0.22f, 0.38f, 0.92f);
@@ -106,7 +108,7 @@ namespace IronManGame
 
         private GameObject MakeScreen(Transform parent, string name, float dim)
         {
-            var go = new GameObject(name);
+            var go = new GameObject(name, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
             image.color = new Color(0.02f, 0.03f, 0.05f, dim);
@@ -117,7 +119,7 @@ namespace IronManGame
 
         private void BuildUi()
         {
-            var canvasGo = new GameObject("Canvas");
+            var canvasGo = new GameObject("Canvas", typeof(RectTransform));
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
@@ -213,7 +215,7 @@ namespace IronManGame
 
         private void BuildHud(Transform c)
         {
-            _hudRoot = new GameObject("Hud");
+            _hudRoot = new GameObject("Hud", typeof(RectTransform));
             _hudRoot.transform.SetParent(c, false);
             Rect(_hudRoot, Vector2.zero, Vector2.one, Vector2.zero,
                 Vector2.zero, new Vector2(0.5f, 0.5f));
@@ -242,13 +244,13 @@ namespace IronManGame
 
         private Image MakeBar(Transform parent, Vector2 pos, Color fillColor)
         {
-            var bg = new GameObject("Bar");
+            var bg = new GameObject("Bar", typeof(RectTransform));
             bg.transform.SetParent(parent, false);
             var bgImage = bg.AddComponent<Image>();
             bgImage.color = new Color(0.05f, 0.07f, 0.10f, 0.75f);
             Rect(bg, Vector2.zero, Vector2.zero, pos, new Vector2(280f, 16f),
                 new Vector2(0f, 0.5f));
-            var fillGo = new GameObject("Fill");
+            var fillGo = new GameObject("Fill", typeof(RectTransform));
             fillGo.transform.SetParent(bg.transform, false);
             var fill = fillGo.AddComponent<Image>();
             fill.color = fillColor;
