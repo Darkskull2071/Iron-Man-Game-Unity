@@ -1,4 +1,14 @@
-# Iron Man Game — Unity Port v0.1.12
+# Iron Man Game — Unity Port v0.1.13
+
+## v0.1.13
+
+**Hotfix: SSAO shader passes.** The v0.1.12 push missed the
+updated `PostFX.shader`, so the built-in fallback path Blitted
+SSAO passes 5/6 into a 5-pass shader ("Invalid pass number").
+The 7-pass shader (SSAO + blur) now ships, and PostFX.cs guards
+on `material.passCount` so a stale shader can never error again.
+HDRP path unchanged (native SSAO). Keep importing HDRP; this
+hotfix auto-updates like any other.
 
 ## v0.1.12
 

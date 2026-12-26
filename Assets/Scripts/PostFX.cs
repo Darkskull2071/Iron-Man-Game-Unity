@@ -214,9 +214,12 @@ namespace IronManGame
             // SSAO (pass 5) at half res + 4-tap blur (pass 6).
             // Skipped on F2 Low (AoSamples 0); composite then
             // reads intensity 0 and the scene is untouched.
+            // v0.1.13 guard: never Blit a pass the shader does
+            // not have (stale shader file = invalid pass error).
             RenderTexture ao = null;
             RenderTexture aoBlur = null;
-            if (AoSamples > 0 && _camera != null)
+            if (AoSamples > 0 && _camera != null
+                && _material.passCount > 6)
             {
                 int aw = Mathf.Max(2, src.width / 2);
                 int ah = Mathf.Max(2, src.height / 2);
