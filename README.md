@@ -1,1 +1,133 @@
-# Iron-Man-Game-Unity
+# Iron Man Game — Unity Port v0.1.0
+
+Fan-made homage adventure game, ported from the Godot version (v0.1.11).
+Spawn in a cave, build the Mark I from scrap, burn through the steel
+door, escape past the turrets, then build Mark II and Mark III in the
+outside workshop and fly the rings to the beacon.
+
+No Marvel assets, logos or dialogue. Models are Kenney CC0
+(www.kenney.nl) — license files in `Assets/Models/`.
+
+## What you need
+
+- **Unity Hub** + **Unity 6 LTS (6000.0.x)** — the project was authored
+  for 6000.0.23f1; any 6000.0 LTS should open it. Install the
+  **Mac Build Support** and/or **Windows Build Support** modules in Hub
+  if you want standalone builds (e.g. for the ROG Ally).
+- No paid assets, no extra packages to buy. The only package is
+  Unity's own uGUI (`com.unity.ugui`) plus built-in modules, listed in
+  `Packages/manifest.json` — Unity downloads them on first open.
+
+## How to open
+
+1. Unzip somewhere permanent.
+2. Unity Hub → **Add** → select the `iron-man-game-unity` folder.
+3. Open the project. First import takes a minute (packages + assets).
+4. Open `Assets/Scenes/Main.unity` if it isn't already open.
+5. Press **Play**.
+
+The scene contains a single **Bootstrap** object — the entire world,
+player, UI and audio are built from code at runtime, exactly like the
+Godot version. To make a standalone build: File → Build Settings →
+add `Main` scene → choose Mac or Windows → Build.
+
+## Controls
+
+| Action | Keyboard / Mouse | Controller (Xbox / ROG Ally) |
+| --- | --- | --- |
+| Move | WASD | Left stick |
+| Look | Mouse | Right stick |
+| Sprint | Shift | Left stick click |
+| Jump / fly (hold) | Space | A (tap jump, hold fly) or left trigger |
+| Build / interact | E | X |
+| Cycle suit | Q | Y |
+| Flamethrower / repulsors | Left mouse | Right trigger (RB fallback) |
+| Mark III unibeam | Hold + release right mouse | Hold + release B |
+| Flashlight | F | LB |
+| Quality (Low/Med/High) | F2 | — |
+| Fullscreen | F11 | — |
+| Pause | Esc | Start |
+
+Note: trigger axis numbers can vary by pad/driver under Unity's legacy
+input. If the triggers don't respond on the Ally, RB fires and holding
+A flies — both always work.
+
+## What's ported from Godot v0.1.11
+
+- Title screen (centered), pause with **MAIN MENU**, death/win screens,
+  controls panel
+- The new cave: real sunlight through a roof crack (shadow-casting
+  ceiling + rim rocks), dust in the beam, hanging lamps, forge with
+  fire/crackle, workbench, suit frame that assembles as you build,
+  generator, crystals, chest/crates/cot, drums
+- Quest chain: 3 power cells → mini reactor → 4 scrap → plating →
+  2 fuel → Mark I → burn the steel door → tunnel turrets (Kenney
+  models, tracking heads) → escape → Mark II (flight, repulsors,
+  icing above 30 m) → Mark III (chargeable unibeam) → 3 flight rings
+  → landing beacon
+- **No HUD until Mark II**; cycling back to Mark I hides it again
+- Player body visible when you look down, recolored per suit
+  (clothes / bulky grey Mark I / silver Mark II / red-gold Mark III),
+  walk-cycle leg swing, flight lean, camera gauntlets
+- Real Kenney CC0 models (turrets, drums, generator, screens,
+  crystals, chest, crates, bedroll, hammer, scrap panels)
+- No red glow balls — fuel/medkit read as real objects
+- Procedural sound: cave drips, forge loop + crackle, generator hum,
+  clanks, servos, repulsor zap, flamethrower, alarm, footsteps
+- Q suit cycling, health regen, checkpoints/respawn, F2 quality tiers,
+  60 fps cap
+
+## Technical choices
+
+- **Built-in Render Pipeline** (not URP): zero package risk when
+  authoring blind, and it runs well on an M2 Air / ROG Ally. Lighting
+  is real-time: one shadow-casting sun + point/spot fills, trilight
+  ambient so the cave is moody, never pitch black.
+- **Models**: Unity has no built-in glTF importer, so the Kenney GLBs
+  were converted to OBJ (in `Assets/Models/`, plus runtime copies in
+  `Assets/Resources/Models/*.obj.txt`) and loaded by a small runtime
+  parser (`ObjModelLoader.cs`) with materials baked into the files.
+  No glTFast dependency needed. The turret was split into base + head
+  so the head can track you.
+- **Input**: legacy Input Manager axes are defined in
+  `ProjectSettings/InputManager.asset` (keyboard/mouse + gamepad).
+- **Audio**: fully synthesized in code (`ProceduralAudio.cs`), no
+  audio files.
+
+## Known limits / differences from the Godot version
+
+- **No in-game auto-updater.** Unity builds can't self-patch like the
+  Godot project did; updates arrive as a new zip for now. The Godot
+  version lives in the separate Iron-man-game repo (its updater
+  pulls from there); this repo is the Unity port.
+- No volumetric fog / bloom / SSAO (those were Godot Forward+
+  features). The sun beam uses dust particles + a spot pool instead.
+- This port was written and statically verified without a Unity
+  install in the build environment — first Play press is the real
+  test. If the Console shows errors, screenshot them and they'll get
+  fixed in the next zip.
+
+## Project layout
+
+```
+Assets/
+  Scenes/Main.unity          single bootstrap scene
+  Scripts/
+    IronManGame.cs           state, movement, quest, combat
+    WorldBuilder.cs          cave / tunnel / valley / workshop (code-built)
+    PlayerBody.cs            first-person body + gauntlets
+    UiBuilder.cs             menus + Mark II HUD (uGUI, code-built)
+    ObjModelLoader.cs        runtime OBJ loader for Kenney models
+    ProceduralAudio.cs       synthesized SFX
+  Models/                    Kenney CC0 OBJs + colormap + licenses
+  Resources/Models/          runtime copies the loader reads
+Packages/manifest.json       uGUI + built-in modules only
+ProjectSettings/             version, build scenes, input axes
+```
+
+## GitHub copy note
+
+This repo ships `colormap.png` base64-encoded as
+`colormap.png.b64.txt` (our push path is text-only). The runtime
+loader decodes it automatically — nothing to do. If you have the
+zip version, the plain PNG is included and used directly.

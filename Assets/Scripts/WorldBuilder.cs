@@ -1,0 +1,1178 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace IronManGame
+{
+    /// <summary>
+    /// Builds the entire world from code: cave (real sun through a
+    /// roof crack), tunnel, valley, workshop, pickups, turrets, rings.
+    /// Layout coordinates match the Godot v0.1.9 cave 1:1
+    /// (x -15..15, z -13..13, door north at z=-13.5, spawn z=9).
+    /// </summary>
+    public partial class IronManGame
+    {
+        private readonly Dictionary<string, Material> _matCache =
+            new Dictionary<string, Material>();
+        private readonly Dictionary<string, Texture2D> _texCache =
+            new Dictionary<string, Texture2D>();
+        private Mesh _rockMesh;
+        private Mesh _coneDownMesh;
+        private Mesh _coneUpMesh;
+        private Transform _world;
+
+        // ---------------------------------------------------------- materials
+
+        private Texture2D NoiseTexture(string kind)
+        {
+            Texture2D tex;
+            if (_texCache.TryGetValue(kind, out tex)) return tex;
+            const int size = 256;
+            tex = new Texture2D(size, size, TextureFormat.RGB24, true)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                name = "noise_" + kind
+            };
+            float scale = kind == "rock" ? 0.055f
+                : kind == "floor" ? 0.09f
+                : kind == "wood" ? 0.02f : 0.14f;
+            float contrast = kind == "metal" || kind == "suit" ? 0.16f : 0.42f;
+            var pixels = new Color[size * size];
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float n = Mathf.PerlinNoise(x * scale, y * scale) * 0.65f
+                    + Mathf.PerlinNoise(x * scale * 3.1f + 40f, y * scale * 3.1f) * 0.35f;
+                if (kind == "wood")
+                    n = 0.5f + 0.5f * Mathf.Sin((y + n * 22f) * 0.55f);
+                float v = 1f - contrast + n * contrast * 1.4f;
+                pixels[y * size + x] = new Color(v, v, v);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _texCache[kind] = tex;
+            return tex;
+        }
+
+        /// <summary>Cached Standard material. emission &gt; 0 = emissive.</summary>
+        private Material Mat(Color color, float roughness = 0.9f,
+            float metallic = 0f, float emission = 0f, string texKind = null)
+        {
+            string key = color + "|" + roughness + "|" + metallic + "|"
+                + emission + "|" + texKind;
+            Material mat;
+            if (_matCache.TryGetValue(key, out mat)) return mat;
+            mat = new Material(Shader.Find("Standard")) { color = color };
+            mat.SetFloat("_Metallic", metallic);
+            mat.SetFloat("_Glossiness", 1f - roughness);
+            if (texKind != null)
+            {
+                mat.mainTexture = NoiseTexture(texKind);
+                mat.mainTextureScale = new Vector2(3f, 3f);
+            }
+            if (emission > 0f)
+            {
+                mat.EnableKeyword("_EMISSION");
+                mat.SetColor("_EmissionColor", color * emission);
+            }
+            _matCache[key] = mat;
+            return mat;
+        }
+
+        private Material TransparentMat(Color color)
+        {
+            string key = "transparent|" + color;
+            Material mat;
+            if (_matCache.TryGetValue(key, out mat)) return mat;
+            mat = new Material(Shader.Find("Standard")) { color = color };
+            mat.SetFloat("_Mode", 3f); // transparent
+            mat.SetInt("_SrcBlend", (int)BlendMode.SrcAlpha);
+            mat.SetInt("_DstBlend", (int)BlendMode.OneMinusSrcAlpha);
+            mat.SetInt("_ZWrite", 0);
+            mat.DisableKeyword("_ALPHATEST_ON");
+            mat.EnableKeyword("_ALPHABLEND_ON");
+            mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            mat.renderQueue = 3000;
+            mat.EnableKeyword("_EMISSION");
+            mat.SetColor("_EmissionColor", color * 0.7f);
+            _matCache[key] = mat;
+            return mat;
+        }
+
+        // ---------------------------------------------------------- primitives
+
+        private GameObject Box(Transform parent, Vector3 pos, Vector3 size,
+            Material mat, bool collider = false, Vector3 rot = default(Vector3),
+            string name = "Box")
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            go.transform.localScale = size;
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            if (!collider) Destroy(go.GetComponent<Collider>());
+            return go;
+        }
+
+        private GameObject Sphere(Transform parent, Vector3 pos, float radius,
+            Material mat, Vector3 scale = default(Vector3), string name = "Sphere")
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = name;
+            Destroy(go.GetComponent<Collider>());
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale == default(Vector3)
+                ? Vector3.one * (radius * 2f)
+                : new Vector3(radius * 2f * scale.x, radius * 2f * scale.y,
+                    radius * 2f * scale.z);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private GameObject Cylinder(Transform parent, Vector3 pos, float radius,
+            float height, Material mat, Vector3 rot = default(Vector3),
+            bool collider = false, string name = "Cylinder")
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            go.transform.localScale = new Vector3(radius * 2f, height * 0.5f, radius * 2f);
+            go.GetComponent<Renderer>().sharedMaterial = mat;
+            if (!collider) Destroy(go.GetComponent<Collider>());
+            return go;
+        }
+
+        private Mesh ConeMesh(bool pointDown)
+        {
+            if (pointDown && _coneDownMesh != null) return _coneDownMesh;
+            if (!pointDown && _coneUpMesh != null) return _coneUpMesh;
+            const int seg = 10;
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            float tipY = pointDown ? -0.5f : 0.5f;
+            float baseY = -tipY;
+            for (int i = 0; i < seg; i++)
+            {
+                float a0 = i / (float)seg * Mathf.PI * 2f;
+                float a1 = (i + 1) / (float)seg * Mathf.PI * 2f;
+                var p0 = new Vector3(Mathf.Cos(a0) * 0.5f, baseY, Mathf.Sin(a0) * 0.5f);
+                var p1 = new Vector3(Mathf.Cos(a1) * 0.5f, baseY, Mathf.Sin(a1) * 0.5f);
+                var tip = new Vector3(0f, tipY, 0f);
+                int b = verts.Count;
+                verts.Add(p0); verts.Add(p1); verts.Add(tip);
+                if (pointDown) { tris.Add(b); tris.Add(b + 2); tris.Add(b + 1); }
+                else { tris.Add(b); tris.Add(b + 1); tris.Add(b + 2); }
+                // Base cap fan.
+                b = verts.Count;
+                verts.Add(Vector3.up * baseY); verts.Add(p1); verts.Add(p0);
+                if (pointDown) { tris.Add(b); tris.Add(b + 2); tris.Add(b + 1); }
+                else { tris.Add(b); tris.Add(b + 1); tris.Add(b + 2); }
+            }
+            var mesh = new Mesh { name = pointDown ? "ConeDown" : "ConeUp" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            if (pointDown) _coneDownMesh = mesh; else _coneUpMesh = mesh;
+            return mesh;
+        }
+
+        private GameObject Cone(Transform parent, Vector3 pos, float radius,
+            float height, Material mat, bool pointDown,
+            Vector3 rot = default(Vector3), string name = "Cone")
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            go.transform.localScale = new Vector3(radius * 2f, height, radius * 2f);
+            go.AddComponent<MeshFilter>().sharedMesh = ConeMesh(pointDown);
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private Mesh RockMesh()
+        {
+            if (_rockMesh != null) return _rockMesh;
+            // Displaced icosphere-ish rock: take a sphere primitive's
+            // mesh, push vertices with noise, flat-shade it.
+            var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Mesh src = tmp.GetComponent<MeshFilter>().sharedMesh;
+            Destroy(tmp);
+            Vector3[] srcVerts = src.vertices;
+            int[] srcTris = src.triangles;
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            var displaced = new Vector3[srcVerts.Length];
+            for (int i = 0; i < srcVerts.Length; i++)
+            {
+                Vector3 v = srcVerts[i];
+                float n = Mathf.PerlinNoise(v.x * 2.3f + 9f, v.y * 2.3f + v.z * 1.7f);
+                displaced[i] = v * (0.78f + n * 0.5f);
+            }
+            for (int i = 0; i < srcTris.Length; i += 3)
+            {
+                int b = verts.Count;
+                verts.Add(displaced[srcTris[i]]);
+                verts.Add(displaced[srcTris[i + 1]]);
+                verts.Add(displaced[srcTris[i + 2]]);
+                tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
+            }
+            _rockMesh = new Mesh { name = "Rock" };
+            _rockMesh.SetVertices(verts);
+            _rockMesh.SetTriangles(tris, 0);
+            _rockMesh.RecalculateNormals(); // flat: vertices are unshared
+            _rockMesh.RecalculateBounds();
+            return _rockMesh;
+        }
+
+        private GameObject Rock(Transform parent, Vector3 pos, float radius,
+            Material mat, float squash = 1f, bool castShadow = false)
+        {
+            var go = new GameObject("Rock");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(
+                Random.Range(-50f, 50f), Random.Range(0f, 360f),
+                Random.Range(-50f, 50f));
+            go.transform.localScale = new Vector3(
+                radius * 2f * Random.Range(0.85f, 1.25f),
+                radius * 2f * squash,
+                radius * 2f * Random.Range(0.85f, 1.25f));
+            go.AddComponent<MeshFilter>().sharedMesh = RockMesh();
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            renderer.shadowCastingMode = castShadow
+                ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            return go;
+        }
+
+        private Mesh TorusMesh(float ringRadius, float tubeRadius)
+        {
+            const int ringSeg = 36, tubeSeg = 12;
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            for (int i = 0; i <= ringSeg; i++)
+            {
+                float a = i / (float)ringSeg * Mathf.PI * 2f;
+                for (int j = 0; j <= tubeSeg; j++)
+                {
+                    float b = j / (float)tubeSeg * Mathf.PI * 2f;
+                    float r = ringRadius + Mathf.Cos(b) * tubeRadius;
+                    verts.Add(new Vector3(Mathf.Cos(a) * r,
+                        Mathf.Sin(b) * tubeRadius, Mathf.Sin(a) * r));
+                }
+            }
+            for (int i = 0; i < ringSeg; i++)
+            for (int j = 0; j < tubeSeg; j++)
+            {
+                int a = i * (tubeSeg + 1) + j;
+                int b = a + tubeSeg + 1;
+                tris.Add(a); tris.Add(b); tris.Add(a + 1);
+                tris.Add(b); tris.Add(b + 1); tris.Add(a + 1);
+            }
+            var mesh = new Mesh { name = "Torus" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private GameObject Torus(Transform parent, Vector3 pos, float ringRadius,
+            float tubeRadius, Material mat, Vector3 rot = default(Vector3),
+            string name = "Torus")
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            go.AddComponent<MeshFilter>().sharedMesh =
+                TorusMesh(ringRadius, tubeRadius);
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        private Light PointLight(Transform parent, Vector3 pos, Color color,
+            float intensity, float range)
+        {
+            var go = new GameObject("PointLight");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            var light = go.AddComponent<Light>();
+            light.type = LightType.Point;
+            light.color = color;
+            light.intensity = intensity;
+            light.range = range;
+            light.shadows = LightShadows.None;
+            return light;
+        }
+
+        /// <summary>
+        /// Places a Kenney model. Space Kit models bake a (2,0,1.5)
+        /// root offset (mirrored to (-2,0,1.5) by the OBJ conversion);
+        /// spaceKit=true cancels it, same as the Godot version.
+        /// </summary>
+        private GameObject PlaceModel(Transform parent, Vector3 pos,
+            string modelName, float scale, float rotY = 0f,
+            bool spaceKit = false, bool castShadow = true)
+        {
+            var wrap = new GameObject(modelName);
+            wrap.transform.SetParent(parent, false);
+            wrap.transform.localPosition = pos;
+            wrap.transform.localRotation = Quaternion.Euler(0f, rotY, 0f);
+            wrap.transform.localScale = Vector3.one * scale;
+            GameObject model = ObjModelLoader.Load(modelName);
+            model.transform.SetParent(wrap.transform, false);
+            model.transform.localPosition = spaceKit
+                ? new Vector3(2f, 0f, -1.5f) : Vector3.zero;
+            foreach (Renderer r in model.GetComponentsInChildren<Renderer>())
+                r.shadowCastingMode = castShadow
+                    ? ShadowCastingMode.On : ShadowCastingMode.Off;
+            return wrap;
+        }
+
+        private ParticleSystem MakeParticles(Transform parent, Vector3 pos,
+            Color color, float size, float lifetime, float speed,
+            int maxParticles, float coneAngle = 25f, float gravity = 0f,
+            bool loop = true, Vector3 rot = default(Vector3))
+        {
+            var go = new GameObject("Particles");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localRotation = Quaternion.Euler(rot);
+            var ps = go.AddComponent<ParticleSystem>();
+            ParticleSystem.MainModule main = ps.main;
+            main.loop = loop;
+            main.startLifetime = lifetime;
+            main.startSpeed = speed;
+            main.startSize = size;
+            main.startColor = color;
+            main.maxParticles = maxParticles;
+            main.gravityModifier = gravity;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            ParticleSystem.EmissionModule emission = ps.emission;
+            emission.rateOverTime = maxParticles / Mathf.Max(0.1f, lifetime);
+            ParticleSystem.ShapeModule shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Cone;
+            shape.angle = coneAngle;
+            shape.radius = 0.12f;
+            var renderer = ps.GetComponent<ParticleSystemRenderer>();
+            renderer.material = new Material(Shader.Find("Particles/Standard Unlit"))
+            {
+                color = color
+            };
+            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.receiveShadows = false;
+            return ps;
+        }
+
+        // ---------------------------------------------------------- environment
+
+        private void BuildEnvironment()
+        {
+            _world = new GameObject("World").transform;
+
+            // Sun: direction matches the Godot cave (patch lands
+            // ahead-right of spawn, ~(4.5, 0, -1)).
+            var sunGo = new GameObject("Sun");
+            sunGo.transform.SetParent(_world, false);
+            sunGo.transform.rotation = Quaternion.LookRotation(
+                new Vector3(0.355f, -0.743f, -0.567f).normalized);
+            var sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(1f, 0.95f, 0.86f);
+            sun.intensity = 1.55f;
+            sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = 0.92f;
+            sun.shadowBias = 0.04f;
+            sun.shadowNormalBias = 0.5f;
+
+            // Sky + ambient fill. The ambient is what keeps the cave
+            // readable (the Godot v0.1.8 lesson: sun shadows alone
+            // make a pitch-black cave).
+            var skyMat = new Material(Shader.Find("Skybox/Procedural"));
+            skyMat.SetColor("_SkyTint", new Color(0.35f, 0.55f, 0.85f));
+            skyMat.SetColor("_GroundColor", new Color(0.32f, 0.30f, 0.26f));
+            skyMat.SetFloat("_AtmosphereThickness", 0.9f);
+            skyMat.SetFloat("_Exposure", 1.05f);
+            RenderSettings.skybox = skyMat;
+            RenderSettings.ambientMode = AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.36f, 0.38f, 0.42f);
+            RenderSettings.ambientEquatorColor = new Color(0.34f, 0.30f, 0.26f);
+            RenderSettings.ambientGroundColor = new Color(0.20f, 0.17f, 0.14f);
+            RenderSettings.ambientIntensity = 1f;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.62f, 0.70f, 0.80f);
+            RenderSettings.fogDensity = 0.0038f;
+            DynamicGI.UpdateEnvironment();
+        }
+
+        private void BuildPlayer()
+        {
+            _player = new GameObject("Player");
+            _player.transform.position = new Vector3(0f, 0.1f, 9f);
+            _controller = _player.AddComponent<CharacterController>();
+            _controller.height = 1.8f;
+            _controller.radius = 0.35f;
+            _controller.center = new Vector3(0f, 0.9f, 0f);
+            _controller.stepOffset = 0.35f;
+            _controller.slopeLimit = 50f;
+            _controller.skinWidth = 0.05f;
+
+            var headGo = new GameObject("Head");
+            headGo.transform.SetParent(_player.transform, false);
+            headGo.transform.localPosition = new Vector3(0f, 1.62f, 0f);
+            _head = headGo.transform;
+
+            var camGo = new GameObject("Main Camera");
+            camGo.tag = "MainCamera";
+            camGo.transform.SetParent(_head, false);
+            _camera = camGo.AddComponent<Camera>();
+            _camera.nearClipPlane = 0.08f;
+            _camera.farClipPlane = 420f;
+            _camera.fieldOfView = 72f;
+            camGo.AddComponent<AudioListener>();
+
+            var flashGo = new GameObject("Flashlight");
+            flashGo.transform.SetParent(_head, false);
+            flashGo.transform.localPosition = new Vector3(0.12f, -0.08f, 0.1f);
+            _flashlight = flashGo.AddComponent<Light>();
+            _flashlight.type = LightType.Spot;
+            _flashlight.color = new Color(1f, 0.93f, 0.80f);
+            _flashlight.intensity = 1.7f;
+            _flashlight.range = 26f;
+            _flashlight.spotAngle = 52f;
+            _flashlight.shadows = LightShadows.None;
+            _flashlight.enabled = false;
+
+            // Flame + smoke emitters ride the camera (Mark I).
+            _flameFx = MakeParticles(_head, new Vector3(0.25f, -0.25f, 0.7f),
+                new Color(1f, 0.55f, 0.15f, 0.85f), 0.32f, 0.45f, 7f, 160, 16f);
+            SetEmission(_flameFx, false);
+            _smokeFx = MakeParticles(_head, new Vector3(0f, 0.1f, 2.2f),
+                new Color(0.25f, 0.25f, 0.25f, 0.5f), 0.55f, 1.4f, 1.2f, 60, 30f,
+                gravity: -0.25f);
+            SetEmission(_smokeFx, false);
+            _flameLight = PointLight(_head, new Vector3(0f, 0f, 1.2f),
+                new Color(1f, 0.6f, 0.25f), 2.6f, 9f);
+            _flameLight.enabled = false;
+
+            _beamLight = PointLight(_world, Vector3.zero,
+                new Color(0.55f, 0.85f, 1f), 3f, 14f);
+            _beamLight.enabled = false;
+            _beamMesh = Cylinder(_world, Vector3.zero, 0.2f, 42f,
+                TransparentMat(new Color(0.70f, 0.93f, 1f, 0.4f)),
+                name: "Unibeam");
+            _beamMesh.GetComponent<Renderer>().shadowCastingMode =
+                ShadowCastingMode.Off;
+            _beamMesh.SetActive(false);
+
+            BuildBody();
+            BuildGauntlets();
+            ApplyLook();
+        }
+
+        // ---------------------------------------------------------- cave
+
+        private void BuildCave()
+        {
+            Material rock = Mat(new Color(0.40f, 0.36f, 0.30f), 1f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.28f, 0.25f, 0.21f), 1f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.42f, 0.38f, 0.32f), 1f, 0f, 0f, "floor");
+            Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
+            Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
+            Transform w = _world;
+
+            // Floor + walls (colliders on).
+            Box(w, new Vector3(0f, -0.5f, 0f), new Vector3(31f, 1f, 27f), floor, true);
+            Box(w, new Vector3(0f, 3.5f, 13.5f), new Vector3(31f, 8f, 1f), rock, true);
+            Box(w, new Vector3(-15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true);
+            Box(w, new Vector3(15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true);
+            // North wall with 4-wide doorway.
+            Box(w, new Vector3(-8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true);
+            Box(w, new Vector3(8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true);
+            Box(w, new Vector3(0f, 5.9f, -13.5f), new Vector3(4.2f, 3.2f, 1f), rock, true);
+            // Ceiling slabs around the sun crack (x -0.5..3.1, z 2.6..5.6).
+            Box(w, new Vector3(-8f, 7.2f, 0f), new Vector3(15f, 1f, 27f), rockDark, true);
+            Box(w, new Vector3(9.3f, 7.2f, 0f), new Vector3(12.4f, 1f, 27f), rockDark, true);
+            Box(w, new Vector3(1.3f, 7.2f, -5.45f), new Vector3(3.6f, 1f, 16.1f), rockDark, true);
+            Box(w, new Vector3(1.3f, 7.2f, 9.55f), new Vector3(3.6f, 1f, 7.9f), rockDark, true);
+            // Sky plug: collides (no Mark I burst escape), casts no shadow.
+            GameObject plug = Box(w, new Vector3(1.3f, 8.15f, 4.1f),
+                new Vector3(4.4f, 0.5f, 3.8f),
+                Mat(new Color(0.78f, 0.87f, 1f), 1f, 0f, 1.7f), true);
+            plug.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            // Rim rocks dapple the sun patch edge.
+            for (int i = 0; i < 18; i++)
+            {
+                float ang = i / 18f * Mathf.PI * 2f;
+                Rock(w, new Vector3(
+                    1.3f + Mathf.Cos(ang) * Random.Range(1.7f, 2.1f),
+                    Random.Range(6.8f, 7.35f),
+                    4.1f + Mathf.Sin(ang) * Random.Range(1.4f, 1.8f)),
+                    Random.Range(0.34f, 0.6f), i % 2 == 0 ? rockDark : rock,
+                    0.62f, castShadow: true);
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                float ang = i / 6f * Mathf.PI * 2f + 0.35f;
+                Rock(w, new Vector3(
+                    1.3f + Mathf.Cos(ang) * Random.Range(2.7f, 3.3f), 7.8f,
+                    4.1f + Mathf.Sin(ang) * Random.Range(2.4f, 3f)),
+                    Random.Range(0.7f, 1.1f), rockDark, 0.65f, castShadow: true);
+            }
+            Box(w, new Vector3(3.5f, 6.85f, 5.9f), new Vector3(1.7f, 0.35f, 1.3f),
+                rockDark, false, new Vector3(11f, 26f, 8f));
+            // Soft spot pool along the sun direction.
+            var spotGo = new GameObject("SunSpot");
+            spotGo.transform.SetParent(w, false);
+            spotGo.transform.position = new Vector3(1.3f, 6.8f, 4.1f);
+            spotGo.transform.rotation = Quaternion.LookRotation(
+                new Vector3(0.355f, -0.743f, -0.567f).normalized);
+            var spot = spotGo.AddComponent<Light>();
+            spot.type = LightType.Spot;
+            spot.color = new Color(1f, 0.93f, 0.78f);
+            spot.intensity = 1.1f;
+            spot.range = 15f;
+            spot.spotAngle = 42f;
+            spot.shadows = LightShadows.None;
+            // Dust motes in the beam.
+            MakeParticles(w, new Vector3(2.9f, 3.35f, 1.55f),
+                new Color(1f, 0.94f, 0.80f, 0.55f), 0.045f, 9f, 0.06f, 110, 40f);
+            // Bounce fill: three warm points high in the cave.
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-7.5f, 5.9f, -3f), new Vector3(7.5f, 5.9f, -3f),
+                new Vector3(0f, 5.9f, 7.5f)
+            })
+                PointLight(w, p, new Color(1f, 0.86f, 0.70f), 0.75f, 17f);
+
+            // Wall + ceiling rock decor (flat walls handle collision).
+            for (int i = 0; i < 110; i++)
+            {
+                int side = Random.Range(0, 4);
+                Vector3 p;
+                if (side == 0) p = new Vector3(Random.Range(-14.5f, 14.5f), Random.Range(0.1f, 6.6f), 13.15f);
+                else if (side == 1) p = new Vector3(-15.15f, Random.Range(0.1f, 6.6f), Random.Range(-12.5f, 12.5f));
+                else if (side == 2) p = new Vector3(15.15f, Random.Range(0.1f, 6.6f), Random.Range(-12.5f, 12.5f));
+                else
+                {
+                    float x = Random.Range(-14.5f, 14.5f);
+                    if (Mathf.Abs(x) < 3.2f) x = 3.8f * Mathf.Sign(x + 0.01f);
+                    p = new Vector3(x, Random.Range(0.1f, 6.6f), -13.15f);
+                }
+                Rock(w, p, Random.Range(0.55f, 1.9f),
+                    i % 2 == 0 ? rockDark : rock, Random.Range(0.6f, 1.15f));
+            }
+            for (int i = 0; i < 40; i++)
+            {
+                var p = new Vector3(Random.Range(-14.5f, 14.5f), 7.05f,
+                    Random.Range(-12.5f, 12.5f));
+                if (p.x > -1.6f && p.x < 4.2f && p.z > 1.5f && p.z < 6.7f) continue;
+                Rock(w, p, Random.Range(0.7f, 1.7f), rockDark, 0.55f);
+            }
+            // Stalactites / stalagmites.
+            for (int i = 0; i < 46; i++)
+            {
+                float h = Random.Range(0.9f, 2.9f);
+                float x = Random.Range(-14f, 14f), z = Random.Range(-12f, 12f);
+                if (x > -1.2f && x < 3.8f && z > 1.9f && z < 6.3f) continue;
+                Cone(w, new Vector3(x, 7f - h * 0.5f, z),
+                    Random.Range(0.3f, 0.55f), h, rockDark, pointDown: true);
+            }
+            for (int i = 0; i < 22; i++)
+            {
+                float h = Random.Range(0.6f, 2.0f);
+                float x = Random.Range(-14f, 14f), z = Random.Range(-12f, 12f);
+                if (Mathf.Abs(x) < 3f && z < 2f) continue; // keep door path clear
+                Cone(w, new Vector3(x, h * 0.5f, z),
+                    Random.Range(0.35f, 0.65f), h, rock, pointDown: false);
+            }
+            // Two free-standing pillars (collide).
+            foreach (Vector3 p in new[]
+                { new Vector3(-4.5f, 0f, 2.5f), new Vector3(8.5f, 0f, -4.5f) })
+            {
+                Rock(w, p + Vector3.up * 3.4f, 1.5f, rock, 2.4f, castShadow: true);
+                var colGo = new GameObject("PillarCollider");
+                colGo.transform.SetParent(w, false);
+                colGo.transform.position = p + Vector3.up * 3.5f;
+                var col = colGo.AddComponent<CapsuleCollider>();
+                col.radius = 1.25f;
+                col.height = 7f;
+            }
+            // Rubble.
+            for (int i = 0; i < 40; i++)
+                Rock(w, new Vector3(Random.Range(-14f, 14f), 0.12f,
+                    Random.Range(-12f, 12f)), Random.Range(0.14f, 0.42f),
+                    i % 2 == 0 ? rock : rockDark, 0.6f);
+
+            // Hanging work lamps.
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(0f, 5.6f, -6f), new Vector3(-8f, 5.4f, 2f),
+                new Vector3(8f, 5.4f, 2f), new Vector3(0f, 5.6f, 8f),
+                new Vector3(-9f, 5.4f, -9f)
+            })
+            {
+                Cylinder(w, p + Vector3.up * 0.8f, 0.025f, 1.6f,
+                    Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
+                Cone(w, p + Vector3.up * 0.16f, 0.3f, 0.24f,
+                    Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
+                    pointDown: false);
+                Sphere(w, p, 0.14f,
+                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.4f));
+                PointLight(w, p + Vector3.down * 0.3f,
+                    new Color(1f, 0.82f, 0.55f), 1.15f, 11f);
+            }
+
+            BuildForge();
+            BuildWorkbench(CaveBenchPos - Vector3.up, 0f);
+            BuildSuitFrame(new Vector3(-2.6f, 0f, -10.1f));
+
+            // Generator (west wall) + hum.
+            PlaceModel(w, new Vector3(-13.5f, 0f, -0.6f),
+                "machine_generator", 2.1f, 90f, spaceKit: true);
+            _audio.MakeLoop("hum_loop", new Vector3(-13.5f, 1f, -0.6f), 0.35f, 12f);
+            // Crystals in the corners.
+            PlaceModel(w, new Vector3(-13.7f, 0f, 12.1f), "rock_crystals", 2.4f, 40f, true);
+            PlaceModel(w, new Vector3(13.9f, 0f, -12.2f), "rock_crystals", 2.0f, 137f, true);
+            PlaceModel(w, new Vector3(-14f, 0f, -12.3f), "rock_crystals", 1.7f, 240f, true);
+            PointLight(w, new Vector3(-13.4f, 0.8f, 11.8f),
+                new Color(0.45f, 0.80f, 1f), 0.5f, 5f);
+            // Chest, crates, cot + bedroll, shelves.
+            PlaceModel(w, new Vector3(-6.1f, 0f, 12.15f), "chest", 3.2f, 9f);
+            PlaceModel(w, new Vector3(10.8f, 0f, -9.7f), "box", 3.0f, 17f);
+            PlaceModel(w, new Vector3(10.75f, 0.75f, -9.65f), "box", 2.3f, 43f);
+            Box(w, new Vector3(5f, 0.35f, 10.9f), new Vector3(2.2f, 0.18f, 1.1f),
+                crate, true);
+            PlaceModel(w, new Vector3(5f, 0.53f, 10.9f), "bedroll", 3.3f, 83f);
+            foreach (float sx in new[] { -11f, 11.5f })
+            {
+                for (int shelf = 0; shelf < 3; shelf++)
+                    Box(w, new Vector3(sx, 0.7f + shelf * 0.85f, 12.6f),
+                        new Vector3(3.4f, 0.09f, 0.7f), crate, shelf == 0);
+                for (int i = 0; i < 5; i++)
+                    Box(w, new Vector3(sx + Random.Range(-1.4f, 1.4f),
+                        1.0f + Random.Range(0, 3) * 0.85f, 12.6f),
+                        Vector3.one * Random.Range(0.3f, 0.5f),
+                        i % 2 == 0 ? crate : metal);
+            }
+            // Cave drums.
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(13.8f, 0f, 8.6f), new Vector3(12.9f, 0f, 9.4f),
+                new Vector3(-13.8f, 0f, -8.8f), new Vector3(-12.9f, 0f, -9.6f),
+                new Vector3(13.9f, 0f, -3.5f), new Vector3(-13.9f, 0f, 4.5f)
+            })
+                PlaceModel(w, p, "barrel", 4.2f, Random.Range(0f, 360f), true);
+
+            // The steel door + warning lamp.
+            _door = Box(w, new Vector3(0f, 2.15f, -13.5f),
+                new Vector3(4f, 4.3f, 0.5f),
+                Mat(new Color(0.42f, 0.44f, 0.48f), 0.55f, 0.7f, 0f, "metal"),
+                true, name: "SteelDoor");
+            _doorRenderer = _door.GetComponent<Renderer>();
+            Box(w, new Vector3(0f, 4.62f, -13.1f), new Vector3(0.5f, 0.28f, 0.22f),
+                Mat(new Color(0.16f, 0.16f, 0.18f), 0.6f, 0.6f));
+            Sphere(w, new Vector3(0f, 4.62f, -12.95f), 0.09f,
+                Mat(new Color(1f, 0.25f, 0.15f), 0.3f, 0f, 2.2f));
+            _doorAlarmLight = PointLight(w, new Vector3(0f, 4.6f, -12.6f),
+                new Color(1f, 0.3f, 0.18f), 0f, 8f);
+        }
+
+        private void BuildForge()
+        {
+            Transform w = _world;
+            Material stone = Mat(new Color(0.34f, 0.30f, 0.27f), 1f, 0f, 0f, "rock");
+            Material metal = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
+            // Forge body on the east wall with hood + chimney.
+            Box(w, new Vector3(13.9f, 0.75f, -6.5f), new Vector3(2.2f, 1.5f, 3.2f),
+                stone, true);
+            Box(w, new Vector3(13.6f, 1.15f, -6.5f), new Vector3(1.4f, 0.7f, 2.0f),
+                Mat(new Color(0.12f, 0.10f, 0.09f), 1f));
+            Cone(w, new Vector3(13.9f, 2.3f, -6.5f), 1.5f, 1.6f, metal,
+                pointDown: false);
+            Cylinder(w, new Vector3(13.9f, 4.6f, -6.5f), 0.42f, 3.4f, metal);
+            // Glowing coals + fire particles + light + loop.
+            for (int i = 0; i < 9; i++)
+                Sphere(w, new Vector3(13.6f + Random.Range(-0.4f, 0.4f),
+                    1.35f + Random.Range(0f, 0.18f),
+                    -6.5f + Random.Range(-0.75f, 0.75f)),
+                    Random.Range(0.13f, 0.22f),
+                    Mat(new Color(1f, 0.45f, 0.12f), 0.6f, 0f, 2.6f));
+            MakeParticles(w, new Vector3(13.6f, 1.6f, -6.5f),
+                new Color(1f, 0.6f, 0.2f, 0.8f), 0.3f, 0.8f, 1.4f, 90, 22f);
+            MakeParticles(w, new Vector3(13.6f, 1.7f, -6.5f),
+                new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f, 1.8f, 50, 18f);
+            _forgeLight = PointLight(w, new Vector3(12.6f, 1.9f, -6.5f),
+                new Color(1f, 0.62f, 0.30f), 1.9f, 12f);
+            _audio.MakeLoop("forge_loop", new Vector3(13.4f, 1.5f, -6.5f), 0.5f, 14f);
+            // Anvil.
+            Box(w, new Vector3(11.8f, 0.45f, -6.5f), new Vector3(0.5f, 0.9f, 0.5f),
+                Mat(new Color(0.40f, 0.32f, 0.22f), 0.9f, 0f, 0f, "wood"), true);
+            Box(w, new Vector3(11.8f, 1.02f, -6.5f), new Vector3(1.15f, 0.24f, 0.42f),
+                metal);
+            Cone(w, new Vector3(11.15f, 1.02f, -6.5f), 0.2f, 0.55f, metal,
+                pointDown: false, rot: new Vector3(0f, 0f, 90f));
+        }
+
+        private GameObject BuildWorkbench(Vector3 basePos, float rotY)
+        {
+            var bench = new GameObject("Workbench");
+            bench.transform.SetParent(_world, false);
+            bench.transform.position = basePos;
+            bench.transform.rotation = Quaternion.Euler(0f, rotY, 0f);
+            Transform b = bench.transform;
+            Material top = Mat(new Color(0.66f, 0.55f, 0.42f), 0.8f, 0f, 0f, "wood");
+            Material legs = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
+            Box(b, new Vector3(0f, 1f, 0f), new Vector3(3.4f, 0.16f, 1.3f), top, true);
+            foreach (float sx in new[] { -1.5f, 1.5f })
+            foreach (float sz in new[] { -0.5f, 0.5f })
+                Box(b, new Vector3(sx, 0.5f, sz), new Vector3(0.14f, 1f, 0.14f),
+                    legs, true);
+            // Monitor with glowing schematic, computer screen model, hammer.
+            Box(b, new Vector3(-1.15f, 1.62f, -0.32f), new Vector3(1.05f, 0.68f, 0.07f),
+                legs, false, new Vector3(-6f, 14f, 0f));
+            Box(b, new Vector3(-1.13f, 1.62f, -0.27f), new Vector3(0.92f, 0.55f, 0.03f),
+                Mat(new Color(0.12f, 0.52f, 0.78f), 0.25f, 0f, 2f),
+                false, new Vector3(-6f, 14f, 0f));
+            PlaceModel(b, new Vector3(1.32f, 1.08f, -0.36f),
+                "desk_computerScreen", 1.05f, -20f, spaceKit: true, castShadow: false);
+            GameObject hammer = PlaceModel(b, new Vector3(0.42f, 1.13f, 0.44f),
+                "tool-hammer", 2.4f, 34f, castShadow: false);
+            hammer.transform.rotation = Quaternion.Euler(0f, 34f, 90f);
+            PointLight(b, new Vector3(0f, 2.1f, 0.4f),
+                new Color(0.85f, 0.92f, 1f), 0.55f, 6f);
+            return bench;
+        }
+
+        private void BuildSuitFrame(Vector3 pos)
+        {
+            _suitFrame = new GameObject("SuitFrame");
+            _suitFrame.transform.SetParent(_world, false);
+            _suitFrame.transform.position = pos;
+            _suitFrame.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+            Transform f = _suitFrame.transform;
+            Material grey = Mat(SuitColors[1], 0.6f, 0.8f, 0f, "suit");
+            Material dark = Mat(SuitAccent[1], 0.6f, 0.8f, 0f, "suit");
+            // Stand pole (always visible).
+            Cylinder(f, new Vector3(0f, 1f, -0.25f), 0.05f, 2f, dark);
+            Box(f, new Vector3(0f, 0.05f, -0.1f), new Vector3(0.9f, 0.1f, 0.7f), dark);
+            void Part(string name, Vector3 p, Vector3 size, Material m)
+            {
+                GameObject part = Box(f, p, size, m, false, name: name);
+                part.SetActive(false);
+                _suitFrameParts.Add(part);
+            }
+            GameObject ring = Torus(f, new Vector3(0f, 1.42f, 0.24f), 0.13f, 0.035f,
+                Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 3.2f),
+                name: "ReactorRing");
+            ring.SetActive(false);
+            _suitFrameParts.Add(ring);
+            Part("Torso", new Vector3(0f, 1.32f, 0f), new Vector3(0.62f, 0.62f, 0.38f), grey);
+            Part("ChestPlate", new Vector3(0f, 1.45f, 0.2f), new Vector3(0.56f, 0.34f, 0.08f), grey);
+            Part("Abs0", new Vector3(0f, 1.08f, 0.18f), new Vector3(0.46f, 0.11f, 0.07f), dark);
+            Part("Abs1", new Vector3(0f, 0.95f, 0.18f), new Vector3(0.44f, 0.11f, 0.07f), grey);
+            Part("Abs2", new Vector3(0f, 0.82f, 0.18f), new Vector3(0.42f, 0.11f, 0.07f), dark);
+            Part("PauldronL", new Vector3(-0.44f, 1.56f, 0f), new Vector3(0.3f, 0.26f, 0.36f), grey);
+            Part("PauldronR", new Vector3(0.44f, 1.56f, 0f), new Vector3(0.3f, 0.26f, 0.36f), grey);
+            Part("ArmL", new Vector3(-0.46f, 1.12f, 0f), new Vector3(0.2f, 0.66f, 0.24f), grey);
+            Part("ArmR", new Vector3(0.46f, 1.12f, 0f), new Vector3(0.2f, 0.66f, 0.24f), grey);
+            Part("LegL", new Vector3(-0.18f, 0.45f, 0f), new Vector3(0.26f, 0.78f, 0.3f), grey);
+            Part("LegR", new Vector3(0.18f, 0.45f, 0f), new Vector3(0.26f, 0.78f, 0.3f), grey);
+            Part("BootL", new Vector3(-0.18f, 0.07f, 0.06f), new Vector3(0.28f, 0.14f, 0.44f), dark);
+            Part("BootR", new Vector3(0.18f, 0.07f, 0.06f), new Vector3(0.28f, 0.14f, 0.44f), dark);
+            Part("Helmet", new Vector3(0f, 1.86f, 0f), new Vector3(0.36f, 0.4f, 0.38f), grey);
+            Part("Faceplate", new Vector3(0f, 1.84f, 0.19f), new Vector3(0.3f, 0.32f, 0.05f), dark);
+            Part("Visor", new Vector3(0f, 1.92f, 0.22f), new Vector3(0.24f, 0.05f, 0.03f),
+                Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 2.6f));
+        }
+
+        // ---------------------------------------------------------- tunnel + outside
+
+        private void BuildTunnelAndOutside()
+        {
+            Transform w = _world;
+            Material rock = Mat(new Color(0.40f, 0.36f, 0.30f), 1f, 0f, 0f, "rock");
+            Material rockDark = Mat(new Color(0.28f, 0.25f, 0.21f), 1f, 0f, 0f, "rock");
+            Material floor = Mat(new Color(0.42f, 0.38f, 0.32f), 1f, 0f, 0f, "floor");
+            Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
+
+            // Tunnel z -13..-34, width 8.
+            Box(w, new Vector3(0f, -0.5f, -23.5f), new Vector3(9f, 1f, 22f), floor, true);
+            Box(w, new Vector3(0f, 7.2f, -23.5f), new Vector3(9f, 1f, 22f), rockDark, true);
+            Box(w, new Vector3(-4.5f, 3.5f, -23.5f), new Vector3(1f, 8f, 22f), rock, true);
+            Box(w, new Vector3(4.5f, 3.5f, -23.5f), new Vector3(1f, 8f, 22f), rock, true);
+            for (int i = 0; i < 44; i++)
+                Rock(w, new Vector3(i % 2 == 0 ? -4.25f : 4.25f,
+                    Random.Range(0.1f, 6.5f), Random.Range(-33.5f, -14f)),
+                    Random.Range(0.5f, 1.4f), i % 2 == 0 ? rockDark : rock, 0.9f);
+            for (int i = 0; i < 20; i++)
+            {
+                float h = Random.Range(0.8f, 2.4f);
+                Cone(w, new Vector3(Random.Range(-3.4f, 3.4f), 7f - h * 0.5f,
+                    Random.Range(-33f, -14.5f)), Random.Range(0.28f, 0.5f), h,
+                    rockDark, pointDown: true);
+            }
+            for (int i = 0; i < 12; i++)
+                Rock(w, new Vector3(Random.Range(-3.4f, 3.4f), 0.15f,
+                    Random.Range(-33f, -14.5f)), Random.Range(0.18f, 0.45f),
+                    rock, 0.6f);
+            foreach (float z in new[] { -17f, -22f, -27f, -32f })
+            {
+                Cylinder(w, new Vector3(0f, 6.45f, z), 0.02f, 1.1f,
+                    Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
+                Sphere(w, new Vector3(0f, 5.8f, z), 0.13f,
+                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 3.2f));
+                _tunnelLamps.Add(PointLight(w, new Vector3(0f, 5.4f, z),
+                    new Color(1f, 0.78f, 0.5f), 1.1f, 10f));
+            }
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-3.1f, 0.6f, -18.5f), new Vector3(3.1f, 0.6f, -21.5f),
+                new Vector3(-3.1f, 0.6f, -26.5f), new Vector3(3.1f, 0.6f, -30.5f),
+                new Vector3(3.1f, 1.75f, -30.5f)
+            })
+                Box(w, p, Vector3.one * 1.2f, crate, true,
+                    new Vector3(0f, Random.Range(-11f, 11f), 0f));
+
+            // Outside ground + mountain face + boundary ridges.
+            Material grass = Mat(new Color(0.30f, 0.45f, 0.22f), 1f, 0f, 0f, "floor");
+            Box(w, new Vector3(0f, -0.55f, -72f), new Vector3(150f, 1f, 84f),
+                grass, true);
+            Box(w, new Vector3(-26f, 7f, -34.5f), new Vector3(44f, 16f, 3f), rock, true);
+            Box(w, new Vector3(26f, 7f, -34.5f), new Vector3(44f, 16f, 3f), rock, true);
+            Box(w, new Vector3(0f, 12.5f, -34.5f), new Vector3(10f, 7f, 3f), rock, true);
+            for (int i = 0; i < 60; i++)
+            {
+                float x = Random.Range(-47f, 47f);
+                if (Mathf.Abs(x) < 5.5f) continue;
+                Rock(w, new Vector3(x, Random.Range(0.3f, 13.5f), -33.2f),
+                    Random.Range(0.8f, 2.4f), i % 2 == 0 ? rockDark : rock, 0.9f);
+            }
+            Box(w, new Vector3(-46f, 15f, -72f), new Vector3(2f, 34f, 84f), rockDark, true);
+            Box(w, new Vector3(46f, 15f, -72f), new Vector3(2f, 34f, 84f), rockDark, true);
+            Box(w, new Vector3(0f, 15f, -112f), new Vector3(94f, 34f, 2f), rockDark, true);
+            // Dirt path from the tunnel mouth.
+            Box(w, new Vector3(2f, 0.03f, -48f), new Vector3(5f, 0.06f, 30f),
+                Mat(new Color(0.45f, 0.36f, 0.26f), 1f, 0f, 0f, "floor"));
+
+            // Distant mountains + clouds.
+            Material mtn = Mat(new Color(0.42f, 0.47f, 0.55f), 1f);
+            Material snow = Mat(new Color(0.92f, 0.95f, 1f), 0.9f);
+            foreach (Vector3 mp in new[]
+            {
+                new Vector3(-72f, 0f, -150f), new Vector3(-28f, 0f, -165f),
+                new Vector3(30f, 0f, -158f), new Vector3(78f, 0f, -142f),
+                new Vector3(-95f, 0f, -95f), new Vector3(98f, 0f, -88f)
+            })
+            {
+                float h = Random.Range(34f, 52f);
+                Cone(w, mp + Vector3.up * (h * 0.5f), h * 0.62f, h, mtn,
+                    pointDown: false);
+                Cone(w, mp + Vector3.up * (h * 0.88f), h * 0.16f, h * 0.26f,
+                    snow, pointDown: false);
+            }
+            Material cloudMat = Mat(new Color(0.96f, 0.97f, 1f), 1f);
+            for (int i = 0; i < 9; i++)
+            {
+                var cloud = new GameObject("Cloud");
+                cloud.transform.SetParent(w, false);
+                cloud.transform.position = new Vector3(
+                    Random.Range(-110f, 110f), Random.Range(42f, 58f),
+                    Random.Range(-160f, -50f));
+                for (int puff = 0; puff < 4; puff++)
+                {
+                    GameObject s = Sphere(cloud.transform,
+                        new Vector3(Random.Range(-7f, 7f), Random.Range(-1f, 1f),
+                            Random.Range(-3f, 3f)),
+                        Random.Range(3.2f, 6.5f), cloudMat,
+                        new Vector3(1.5f, 0.42f, 1f));
+                    s.GetComponent<Renderer>().shadowCastingMode =
+                        ShadowCastingMode.Off;
+                }
+                _clouds.Add(cloud);
+            }
+
+            // Pine trees + boulders + grass tufts.
+            Material trunk = Mat(new Color(0.36f, 0.26f, 0.18f), 1f, 0f, 0f, "wood");
+            Material pine = Mat(new Color(0.16f, 0.34f, 0.18f), 1f, 0f, 0f, "rock");
+            Material pine2 = Mat(new Color(0.20f, 0.42f, 0.20f), 1f, 0f, 0f, "rock");
+            for (int i = 0; i < 52; i++)
+            {
+                var p = new Vector3(Random.Range(-43f, 43f), 0f,
+                    Random.Range(-108f, -38f));
+                if (Vector3.Distance(p, new Vector3(16f, 0f, -54f)) < 11f) continue;
+                if (Mathf.Abs(p.x) < 4f && p.z > -64f) continue; // path
+                float h = Random.Range(4.5f, 7.5f);
+                Cylinder(w, p + Vector3.up * (h * 0.22f), 0.22f, h * 0.45f, trunk);
+                Cone(w, p + Vector3.up * (h * 0.55f), h * 0.30f, h * 0.62f,
+                    i % 2 == 0 ? pine : pine2, pointDown: false);
+                Cone(w, p + Vector3.up * (h * 0.82f), h * 0.21f, h * 0.5f,
+                    i % 2 == 0 ? pine2 : pine, pointDown: false);
+                var colGo = new GameObject("TreeCollider");
+                colGo.transform.SetParent(w, false);
+                colGo.transform.position = p + Vector3.up * 2f;
+                var col = colGo.AddComponent<CapsuleCollider>();
+                col.radius = 0.4f;
+                col.height = 4f;
+            }
+            for (int i = 0; i < 34; i++)
+                Rock(w, new Vector3(Random.Range(-42f, 42f), 0.25f,
+                    Random.Range(-106f, -38f)), Random.Range(0.4f, 1.5f),
+                    i % 2 == 0 ? rock : rockDark, 0.75f, castShadow: true);
+            for (int i = 0; i < 220; i++)
+                Cone(w, new Vector3(Random.Range(-44f, 44f), 0.22f,
+                    Random.Range(-110f, -36f)), 0.16f, Random.Range(0.35f, 0.65f),
+                    i % 2 == 0 ? pine : pine2, pointDown: false);
+        }
+
+        private void BuildWorkshop()
+        {
+            Transform w = _world;
+            Material wall = Mat(new Color(0.52f, 0.50f, 0.46f), 0.9f, 0f, 0f, "floor");
+            Material roof = Mat(new Color(0.38f, 0.30f, 0.26f), 0.9f, 0f, 0f, "wood");
+            Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
+            // Open-front workshop around the shop bench (16, -55).
+            Box(w, new Vector3(16f, 0.05f, -55f), new Vector3(14f, 0.1f, 11f),
+                Mat(new Color(0.46f, 0.46f, 0.48f), 0.9f, 0f, 0f, "floor"), true);
+            Box(w, new Vector3(16f, 2.5f, -60.5f), new Vector3(14f, 5f, 0.5f), wall, true);
+            Box(w, new Vector3(9.25f, 2.5f, -55f), new Vector3(0.5f, 5f, 11f), wall, true);
+            Box(w, new Vector3(22.75f, 2.5f, -55f), new Vector3(0.5f, 5f, 11f), wall, true);
+            Box(w, new Vector3(16f, 5.4f, -55f), new Vector3(15f, 0.35f, 12.5f),
+                roof, true, new Vector3(4f, 0f, 0f));
+            foreach (float px in new[] { 9.6f, 22.4f })
+                Cylinder(w, new Vector3(px, 2.5f, -49.8f), 0.14f, 5f,
+                    Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal"),
+                    collider: true);
+            BuildWorkbench(ShopBenchPos - Vector3.up, 180f);
+            PointLight(w, new Vector3(16f, 4.2f, -55f),
+                new Color(1f, 0.9f, 0.75f), 0.9f, 13f);
+            PlaceModel(w, new Vector3(11f, 0.1f, -58.5f), "machine_generator",
+                2.4f, 180f, spaceKit: true);
+            PlaceModel(w, new Vector3(20.8f, 0.1f, -51.5f), "barrel", 4.2f, 30f, true);
+            PlaceModel(w, new Vector3(21.6f, 0.1f, -52.4f), "barrel", 4.2f, 120f, true);
+            PlaceModel(w, new Vector3(10.6f, 0.1f, -51.8f), "chest", 3.2f, -15f);
+            Box(w, new Vector3(20.5f, 0.7f, -58.8f), Vector3.one * 1.4f, crate, true);
+            Box(w, new Vector3(20.4f, 2.0f, -58.7f), Vector3.one * 1.1f, crate, true,
+                new Vector3(0f, 18f, 0f));
+
+            // Suit display stands (revealed as each Mark is built).
+            for (int mark = 1; mark <= 3; mark++)
+            {
+                var stand = new GameObject("SuitStand" + mark);
+                stand.transform.SetParent(w, false);
+                stand.transform.position = new Vector3(12.5f + mark * 2.6f, 0.1f, -59.3f);
+                Transform s = stand.transform;
+                Cylinder(s, new Vector3(0f, 0.12f, 0f), 0.55f, 0.24f,
+                    Mat(new Color(0.30f, 0.31f, 0.34f), 0.5f, 0.8f, 0f, "metal"));
+                Material armor = Mat(SuitColors[mark], 0.45f, 0.85f, 0f, "suit");
+                Material accent = Mat(SuitAccent[mark], 0.45f, 0.85f, 0f, "suit");
+                float bulk = mark == 1 ? 1.18f : 1f;
+                Box(s, new Vector3(0f, 1.35f, 0f),
+                    new Vector3(0.6f * bulk, 0.66f, 0.38f * bulk), armor);
+                Box(s, new Vector3(0f, 1.5f, 0.2f),
+                    new Vector3(0.54f * bulk, 0.34f, 0.08f), accent);
+                Sphere(s, new Vector3(0f, 1.48f, 0.26f), 0.09f,
+                    Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 3f));
+                Box(s, new Vector3(-0.46f * bulk, 1.15f, 0f),
+                    new Vector3(0.2f, 0.72f, 0.24f), armor);
+                Box(s, new Vector3(0.46f * bulk, 1.15f, 0f),
+                    new Vector3(0.2f, 0.72f, 0.24f), armor);
+                Box(s, new Vector3(-0.18f, 0.55f, 0f),
+                    new Vector3(0.26f * bulk, 0.85f, 0.3f), armor);
+                Box(s, new Vector3(0.18f, 0.55f, 0f),
+                    new Vector3(0.26f * bulk, 0.85f, 0.3f), armor);
+                Box(s, new Vector3(0f, 1.92f, 0f),
+                    new Vector3(0.36f, 0.4f, 0.38f), armor);
+                Box(s, new Vector3(0f, 1.90f, 0.19f),
+                    new Vector3(0.3f, 0.32f, 0.05f), accent);
+                Box(s, new Vector3(0f, 1.98f, 0.22f),
+                    new Vector3(0.24f, 0.05f, 0.03f),
+                    Mat(new Color(0.65f, 0.92f, 1f), 0.2f, 0f, 2.6f));
+                stand.SetActive(false);
+                _stands[mark] = stand;
+            }
+        }
+
+        // ---------------------------------------------------------- pickups / turrets / rings
+
+        private void AddPickup(string kind, Vector3 pos)
+        {
+            var node = new GameObject("Pickup_" + kind);
+            node.transform.SetParent(_world, false);
+            node.transform.position = pos;
+            Transform n = node.transform;
+            if (kind == "cell")
+            {
+                Cylinder(n, Vector3.zero, 0.16f, 0.5f,
+                    Mat(new Color(0.55f, 0.90f, 1f), 0.25f, 0f, 3.2f));
+                Cylinder(n, new Vector3(0f, 0.32f, 0f), 0.10f, 0.14f,
+                    Mat(new Color(0.25f, 0.25f, 0.28f), 0.4f, 0.9f));
+            }
+            else if (kind == "scrap")
+            {
+                GameObject panel = PlaceModel(n, new Vector3(0f, -0.26f, 0f),
+                    "metal-panel", 1.15f, 0f, castShadow: false);
+                panel.transform.rotation = Quaternion.Euler(-26f, 0f, 0f);
+                Box(n, new Vector3(0.12f, -0.16f, 0.08f),
+                    new Vector3(0.4f, 0.08f, 0.3f),
+                    Mat(new Color(0.55f, 0.52f, 0.48f), 0.6f, 0.82f, 0f, "suit"),
+                    false, new Vector3(-17f, 11f, 29f));
+            }
+            else if (kind == "fuel")
+            {
+                // Real red drum, no glow ball.
+                PlaceModel(n, new Vector3(0f, -0.26f, 0f), "barrel", 2.1f, 0f,
+                    spaceKit: true, castShadow: false);
+            }
+            else if (kind == "core")
+            {
+                Sphere(n, Vector3.zero, 0.24f,
+                    Mat(new Color(1f, 0.72f, 0.25f), 0.25f, 0f, 3.2f));
+                Torus(n, Vector3.zero, 0.35f, 0.05f,
+                    Mat(new Color(0.80f, 0.82f, 0.86f), 0.35f, 0.92f, 0f, "metal"),
+                    new Vector3(75f, 0f, 0f));
+            }
+            else // medkit: white box + red cross, no glow ball
+            {
+                Box(n, Vector3.zero, new Vector3(0.55f, 0.4f, 0.4f),
+                    Mat(new Color(0.92f, 0.92f, 0.92f), 0.7f));
+                Material red = Mat(new Color(0.85f, 0.15f, 0.15f), 0.6f, 0f, 0.6f);
+                Box(n, new Vector3(0f, 0f, 0.21f), new Vector3(0.34f, 0.12f, 0.03f), red);
+                Box(n, new Vector3(0f, 0f, 0.21f), new Vector3(0.12f, 0.34f, 0.03f), red);
+                Box(n, new Vector3(0f, 0f, -0.21f), new Vector3(0.34f, 0.12f, 0.03f), red);
+                Box(n, new Vector3(0f, 0f, -0.21f), new Vector3(0.12f, 0.34f, 0.03f), red);
+            }
+            Color lightColor = kind == "cell" ? new Color(0.55f, 0.85f, 1f)
+                : kind == "scrap" ? new Color(0.85f, 0.88f, 0.92f)
+                : kind == "fuel" ? new Color(1f, 0.62f, 0.38f)
+                : kind == "core" ? new Color(1f, 0.75f, 0.35f)
+                : new Color(1f, 0.85f, 0.80f);
+            PointLight(n, new Vector3(0f, 0.25f, 0f), lightColor,
+                kind == "cell" || kind == "core" ? 0.55f : 0.35f, 3f);
+            _pickups.Add(new Pickup
+            {
+                Node = node, Kind = kind, BaseY = pos.y,
+                Phase = Random.Range(0f, 6.28f)
+            });
+        }
+
+        private void BuildPickups()
+        {
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-11.9f, 0.9f, -8.4f), new Vector3(11.2f, 0.9f, -10.9f),
+                new Vector3(12.7f, 1.85f, 9.2f), new Vector3(-12.7f, 0.9f, 11.3f)
+            }) AddPickup("cell", p);
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-13.4f, 0.8f, -3.2f), new Vector3(13.5f, 0.8f, 1.8f),
+                new Vector3(-5.2f, 0.8f, 12.3f), new Vector3(9.8f, 0.8f, 11.8f),
+                new Vector3(-10.6f, 0.8f, 6.8f), new Vector3(7.2f, 0.8f, -12.1f),
+                new Vector3(-1.8f, 0.8f, -6.0f)
+            }) AddPickup("scrap", p);
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(14.0f, 1.42f, -9.6f), new Vector3(-13.9f, 1.42f, -7.0f),
+                new Vector3(12.9f, 0.8f, 5.4f)
+            }) AddPickup("fuel", p);
+            AddPickup("medkit", new Vector3(2.8f, 0.8f, 10.6f));
+            AddPickup("medkit", new Vector3(3.1f, 1.35f, -26.5f));
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-8f, 1.9f, -44f), new Vector3(-20f, 1.9f, -66f),
+                new Vector3(28f, 1.9f, -50f), new Vector3(-30f, 1.1f, -56f),
+                new Vector3(34f, 1.1f, -68f), new Vector3(-14f, 1.1f, -84f),
+                new Vector3(24f, 1.1f, -92f), new Vector3(-34f, 1.1f, -96f)
+            }) AddPickup("core", p);
+            foreach (Vector3 p in new[]
+            {
+                new Vector3(-6f, 0.9f, -40f), new Vector3(6f, 0.9f, -42f),
+                new Vector3(-24f, 0.9f, -48f), new Vector3(32f, 0.9f, -58f),
+                new Vector3(-28f, 0.9f, -76f), new Vector3(12f, 0.9f, -80f),
+                new Vector3(-10f, 0.9f, -96f), new Vector3(36f, 0.9f, -88f),
+                new Vector3(4f, 0.9f, -64f)
+            }) AddPickup("scrap", p);
+            AddPickup("medkit", new Vector3(20f, 0.9f, -48f));
+            AddPickup("medkit", new Vector3(-16f, 0.9f, -58f));
+        }
+
+        private void BuildTurrets()
+        {
+            foreach (Vector3 p in new[]
+                { new Vector3(-3.1f, 0f, -20.5f), new Vector3(3.1f, 0f, -27.5f) })
+            {
+                var node = new GameObject("Turret");
+                node.transform.SetParent(_world, false);
+                node.transform.position = p;
+                node.transform.rotation = Quaternion.Euler(0f, 180f, 0f);
+                node.transform.localScale = Vector3.one * 2.3f;
+                GameObject baseModel = ObjModelLoader.Load("turret_base");
+                baseModel.transform.SetParent(node.transform, false);
+                baseModel.transform.localPosition = new Vector3(2f, 0f, -1.5f);
+                // Head pivot at the model's head origin (0.35 up).
+                var headPivot = new GameObject("TurretHead");
+                headPivot.transform.SetParent(node.transform, false);
+                headPivot.transform.localPosition = new Vector3(0f, 0.35f, -0.01f);
+                GameObject headModel = ObjModelLoader.Load("turret_head");
+                headModel.transform.SetParent(headPivot.transform, false);
+                headModel.transform.localPosition = Vector3.zero;
+                GameObject muzzle = Sphere(headPivot.transform,
+                    new Vector3(0f, 0.28f, -0.42f), 0.09f,
+                    Mat(new Color(1f, 0.62f, 0.25f), 0.3f, 0f, 3f),
+                    name: "MuzzleFlash");
+                muzzle.SetActive(false);
+                _turrets.Add(new Turret
+                {
+                    Node = node,
+                    Head = headPivot.transform,
+                    Muzzle = muzzle,
+                    Timer = Random.Range(0.4f, 1.2f)
+                });
+            }
+        }
+
+        private void BuildRingsAndBeacon()
+        {
+            foreach (Vector3 spot in new[]
+            {
+                new Vector3(-6f, 13f, -58f), new Vector3(-22f, 19f, -74f),
+                new Vector3(10f, 24f, -90f)
+            })
+            {
+                GameObject ring = Torus(_world, spot, 2.85f, 0.25f,
+                    Mat(new Color(0.45f, 0.80f, 1f), 0.3f, 0.2f, 2.2f),
+                    new Vector3(0f, 28f, 0f), "FlightRing");
+                ring.GetComponent<Renderer>().shadowCastingMode =
+                    ShadowCastingMode.Off;
+                _rings.Add(new Ring
+                {
+                    Node = ring,
+                    Renderer = ring.GetComponent<Renderer>(),
+                    Pos = spot
+                });
+            }
+            // Landing beacon.
+            Cylinder(_world, new Vector3(0f, 0.25f, -100f), 2.8f, 0.5f,
+                Mat(new Color(0.48f, 0.50f, 0.54f), 0.6f, 0.4f, 0f, "floor"),
+                collider: true);
+            GameObject beam = Cylinder(_world, new Vector3(0f, 7.5f, -100f),
+                0.7f, 15f, TransparentMat(new Color(0.55f, 0.90f, 1f, 0.30f)));
+            beam.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
+            Sphere(_world, new Vector3(0f, 15.4f, -100f), 0.8f,
+                Mat(new Color(0.75f, 0.95f, 1f), 0.2f, 0f, 3.2f));
+            PointLight(_world, new Vector3(0f, 3f, -100f),
+                new Color(0.55f, 0.85f, 1f), 1.6f, 17f);
+            MakeParticles(_world, new Vector3(0f, 0.6f, -100f),
+                new Color(0.55f, 0.9f, 1f, 0.7f), 0.09f, 2.2f, 2.2f, 70, 14f);
+        }
+    }
+}
