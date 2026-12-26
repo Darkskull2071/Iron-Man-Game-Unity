@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.7) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.8) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.7";
+        public const string Version = "0.1.8";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -117,6 +117,9 @@ namespace IronManGame
         private readonly List<Ring> _rings = new List<Ring>();
         private readonly List<GameObject> _clouds = new List<GameObject>();
         private readonly List<Light> _tunnelLamps = new List<Light>();
+        // Cave/tunnel wall sconces (v0.1.8): flickered in
+        // UpdateAmbientFx, half disabled on F2 Low.
+        private readonly List<Light> _wallLights = new List<Light>();
         private GameObject _door;
         private Renderer _doorRenderer;
         private float _doorHp = 120f;
@@ -397,6 +400,12 @@ namespace IronManGame
             if (_forgeLight != null)
                 _forgeLight.intensity = 1.9f + Mathf.Sin(Time.time * 11f) * 0.25f
                     + Random.Range(-0.08f, 0.08f);
+            // Wall sconces (v0.1.8): gentle per-light flicker,
+            // phase-offset so they never pulse in unison.
+            for (int i = 0; i < _wallLights.Count; i++)
+                _wallLights[i].intensity = 1.0f
+                    + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.07f
+                    + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
             // Pickup bob/spin (also behind the title screen).
             foreach (Pickup p in _pickups)
             {
@@ -1124,7 +1133,7 @@ namespace IronManGame
                     QualitySettings.shadowCascades = 4;
                     QualitySettings.shadowCascade4Split =
                         new Vector3(0.05f, 0.15f, 0.35f);
-                    QualitySettings.pixelLightCount = 6;
+                    QualitySettings.pixelLightCount = 12;
                     QualitySettings.antiAliasing = 4;
                     sunShadowMap = 4096;
                     break;
@@ -1134,7 +1143,7 @@ namespace IronManGame
                     QualitySettings.shadowCascades = 4;
                     QualitySettings.shadowCascade4Split =
                         new Vector3(0.07f, 0.20f, 0.47f);
-                    QualitySettings.pixelLightCount = 4;
+                    QualitySettings.pixelLightCount = 8;
                     QualitySettings.antiAliasing = 2;
                     sunShadowMap = 2048;
                     break;
@@ -1158,6 +1167,13 @@ namespace IronManGame
                     : _qualityLevel == 2 ? 0.60f : 0.55f;
                 _postFx.Fxaa = true;
             }
+            // Wall sconces (v0.1.8): Low runs half of them (bulbs
+            // stay emissive, so they still read as lit fixtures);
+            // Medium/High run all. pixelLightCount above is sized
+            // for them: Low 2, Medium 8, High 12.
+            for (int i = 0; i < _wallLights.Count; i++)
+                _wallLights[i].enabled =
+                    _qualityLevel > 0 || i % 2 == 0;
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;

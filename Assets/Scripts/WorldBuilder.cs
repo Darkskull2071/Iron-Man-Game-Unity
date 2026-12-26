@@ -32,6 +32,11 @@ namespace IronManGame
         private readonly List<GameObject> _shaftPieces =
             new List<GameObject>();
         private ParticleSystem _shaftDust;
+        // Procedural cave shell (v0.1.8): per-wall noise seeds,
+        // shared by the shell mesh and the sconce placement so
+        // sconces sit exactly on the displaced wall surface.
+        private const float SeedSouth = 11.3f, SeedNorth = 23.7f,
+            SeedWest = 37.1f, SeedEast = 53.9f;
 
         // ---------------------------------------------------------- materials
 
@@ -912,20 +917,25 @@ namespace IronManGame
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
 
-            // Floor + walls (colliders on).
-            Box(w, new Vector3(0f, -0.5f, 0f), new Vector3(31f, 1f, 27f), floor, true);
-            Box(w, new Vector3(0f, 3.5f, 13.5f), new Vector3(31f, 8f, 1f), rock, true);
-            Box(w, new Vector3(-15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true);
-            Box(w, new Vector3(15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true);
+            // Floor + walls + ceiling: invisible colliders only
+            // (v0.1.8). The visible cave is the procedural shell
+            // built by BuildProceduralCave below; keeping the old
+            // box colliders means gameplay bounds, quest anchors
+            // and the roof-crack opening are byte-identical.
+            Box(w, new Vector3(0f, -0.5f, 0f), new Vector3(31f, 1f, 27f), floor, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(0f, 3.5f, 13.5f), new Vector3(31f, 8f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(-15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(15.5f, 3.5f, 0f), new Vector3(1f, 8f, 27f), rock, true).GetComponent<Renderer>().enabled = false;
             // North wall with 4-wide doorway.
-            Box(w, new Vector3(-8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true);
-            Box(w, new Vector3(8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true);
-            Box(w, new Vector3(0f, 5.9f, -13.5f), new Vector3(4.2f, 3.2f, 1f), rock, true);
-            // Ceiling slabs around the sun crack (x -0.5..3.1, z 2.6..5.6).
-            Box(w, new Vector3(-8f, 7.2f, 0f), new Vector3(15f, 1f, 27f), rockDark, true);
-            Box(w, new Vector3(9.3f, 7.2f, 0f), new Vector3(12.4f, 1f, 27f), rockDark, true);
-            Box(w, new Vector3(1.3f, 7.2f, -5.45f), new Vector3(3.6f, 1f, 16.1f), rockDark, true);
-            Box(w, new Vector3(1.3f, 7.2f, 9.55f), new Vector3(3.6f, 1f, 7.9f), rockDark, true);
+            Box(w, new Vector3(-8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(8.75f, 3.5f, -13.5f), new Vector3(13.5f, 8f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(0f, 5.9f, -13.5f), new Vector3(4.2f, 3.2f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            // Ceiling slab colliders around the sun crack
+            // (x -0.5..3.1, z 2.6..5.6) — shell has the same hole.
+            Box(w, new Vector3(-8f, 7.2f, 0f), new Vector3(15f, 1f, 27f), rockDark, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(9.3f, 7.2f, 0f), new Vector3(12.4f, 1f, 27f), rockDark, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(1.3f, 7.2f, -5.45f), new Vector3(3.6f, 1f, 16.1f), rockDark, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(1.3f, 7.2f, 9.55f), new Vector3(3.6f, 1f, 7.9f), rockDark, true).GetComponent<Renderer>().enabled = false;
             // Sky plug: collides (no Mark I burst escape), casts no shadow.
             GameObject plug = Box(w, new Vector3(1.3f, 8.15f, 4.1f),
                 new Vector3(4.4f, 0.5f, 3.8f),
@@ -978,46 +988,27 @@ namespace IronManGame
             })
                 PointLight(w, p, new Color(1f, 0.86f, 0.70f), 0.75f, 17f);
 
-            // Wall + ceiling rock decor (flat walls handle collision).
-            for (int i = 0; i < 110; i++)
-            {
-                int side = Random.Range(0, 4);
-                Vector3 p;
-                if (side == 0) p = new Vector3(Random.Range(-14.5f, 14.5f), Random.Range(0.1f, 6.6f), 13.15f);
-                else if (side == 1) p = new Vector3(-15.15f, Random.Range(0.1f, 6.6f), Random.Range(-12.5f, 12.5f));
-                else if (side == 2) p = new Vector3(15.15f, Random.Range(0.1f, 6.6f), Random.Range(-12.5f, 12.5f));
-                else
-                {
-                    float x = Random.Range(-14.5f, 14.5f);
-                    if (Mathf.Abs(x) < 3.2f) x = 3.8f * Mathf.Sign(x + 0.01f);
-                    p = new Vector3(x, Random.Range(0.1f, 6.6f), -13.15f);
-                }
-                Rock(w, p, Random.Range(0.55f, 1.9f),
-                    i % 2 == 0 ? rockDark : rock, Random.Range(0.6f, 1.15f));
-            }
-            for (int i = 0; i < 40; i++)
-            {
-                var p = new Vector3(Random.Range(-14.5f, 14.5f), 7.05f,
-                    Random.Range(-12.5f, 12.5f));
-                if (p.x > -1.6f && p.x < 4.2f && p.z > 1.5f && p.z < 6.7f) continue;
-                Rock(w, p, Random.Range(0.7f, 1.7f), rockDark, 0.55f);
-            }
+            // Procedural cave shell (v0.1.8): noise-displaced
+            // wall/ceiling/floor meshes replace the old primitive
+            // slabs + wall-rock decor.
+            BuildProceduralCave(w, rock, rockDark, floor);
+
             // Stalactites / stalagmites.
-            for (int i = 0; i < 46; i++)
+            for (int i = 0; i < 40; i++)
             {
                 float h = Random.Range(0.9f, 2.9f);
                 float x = Random.Range(-14f, 14f), z = Random.Range(-12f, 12f);
                 if (x > -1.2f && x < 3.8f && z > 1.9f && z < 6.3f) continue;
-                Cone(w, new Vector3(x, 7f - h * 0.5f, z),
-                    Random.Range(0.3f, 0.55f), h, rockDark, pointDown: true);
+                DisplacedCone(w, new Vector3(x, 6.95f - h * 0.5f, z),
+                    Random.Range(0.3f, 0.55f), h, rockDark, true, i * 1.37f);
             }
-            for (int i = 0; i < 22; i++)
+            for (int i = 0; i < 20; i++)
             {
                 float h = Random.Range(0.6f, 2.0f);
                 float x = Random.Range(-14f, 14f), z = Random.Range(-12f, 12f);
                 if (Mathf.Abs(x) < 3f && z < 2f) continue; // keep door path clear
-                Cone(w, new Vector3(x, h * 0.5f, z),
-                    Random.Range(0.35f, 0.65f), h, rock, pointDown: false);
+                DisplacedCone(w, new Vector3(x, h * 0.5f, z),
+                    Random.Range(0.35f, 0.65f), h, rock, false, i * 2.11f);
             }
             // Two free-standing pillars (collide).
             foreach (Vector3 p in new[]
@@ -1113,6 +1104,358 @@ namespace IronManGame
                 ShadowCastingMode.Off; // warning lamp lens
             _doorAlarmLight = PointLight(w, new Vector3(0f, 4.6f, -12.6f),
                 new Color(1f, 0.3f, 0.18f), 0f, 8f);
+
+            // Wall sconces around the cave + tunnel (v0.1.8).
+            BuildWallLights(w);
+        }
+
+        // --------------------------------------- procedural cave (v0.1.8)
+
+        /// <summary>Deterministic 2-layer value noise, ~0..1.
+        /// PerlinNoise is a pure function of its inputs, so the
+        /// cave shell is identical every launch/update.</summary>
+        private static float CaveNoise(float u, float v, float seed)
+        {
+            return Mathf.PerlinNoise(u * 0.32f + seed, v * 0.32f + seed * 1.7f)
+                * 0.65f
+                + Mathf.PerlinNoise(u * 0.95f + seed * 2.3f, v * 0.95f + seed)
+                * 0.35f;
+        }
+
+        /// <summary>How far a cave wall bulges into the room at
+        /// (u along wall, y height): 0..~0.5 m of rock. Tapered
+        /// near the floor (props/anchors against walls stay clear)
+        /// and near corners (adjacent walls meet cleanly). The
+        /// sconce placement calls this too, so fixtures sit on the
+        /// displaced surface instead of floating or buried.</summary>
+        private static float CaveWallDisp(float u, float y, float seed,
+            float halfLen)
+        {
+            float disp = 0.08f + CaveNoise(u, y, seed) * 0.42f;
+            disp *= 0.30f + 0.70f * Mathf.SmoothStep(0f, 1f,
+                Mathf.Clamp01(y / 1.8f));
+            disp *= 0.25f + 0.75f * Mathf.SmoothStep(0f, 1f,
+                Mathf.Clamp01((halfLen - Mathf.Abs(u)) / 2f));
+            return disp;
+        }
+
+        /// <summary>Grid mesh from position/UV functions over
+        /// (u01, v01). flip reverses winding. skipQuad(u01, v01)
+        /// drops quads (doorway, roof crack). Smooth normals +
+        /// tangents for the normal/PBR maps.</summary>
+        private static Mesh GridMesh(int segU, int segV,
+            System.Func<float, float, Vector3> pos,
+            System.Func<float, float, Vector2> uv,
+            System.Func<float, float, bool> skipQuad, bool flip)
+        {
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int j = 0; j <= segV; j++)
+            for (int i = 0; i <= segU; i++)
+            {
+                float u = i / (float)segU, v = j / (float)segV;
+                verts.Add(pos(u, v));
+                uvs.Add(uv(u, v));
+            }
+            for (int j = 0; j < segV; j++)
+            for (int i = 0; i < segU; i++)
+            {
+                if (skipQuad != null && skipQuad(
+                    (i + 0.5f) / segU, (j + 0.5f) / segV)) continue;
+                int a = j * (segU + 1) + i;
+                int b = a + 1, c = a + segU + 1, d = c + 1;
+                if (!flip)
+                {
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+                else
+                {
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+            }
+            var mesh = new Mesh { name = "CaveShell" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        private GameObject ShellPiece(Transform w, Mesh mesh,
+            Material mat, string name, bool castShadow)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(w, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = mat;
+            // TwoSided: the shell is a single inward-facing skin;
+            // the sun above the ceiling must still see it in the
+            // shadow map or light leaks through the roof.
+            renderer.shadowCastingMode = castShadow
+                ? ShadowCastingMode.TwoSided : ShadowCastingMode.Off;
+            renderer.receiveShadows = true;
+            return go;
+        }
+
+        /// <summary>Procedural cave geometry (v0.1.8): the visible
+        /// cave is generated meshes, not primitives — four
+        /// noise-displaced wall panels, a displaced ceiling with a
+        /// real hole at the roof crack (x -0.5..3.1, z 2.6..5.6,
+        /// unchanged so the sun/shaft/patch still line up), and a
+        /// gently undulating floor that stays flat under the
+        /// workshop anchors. Rectangular footprint matches the old
+        /// cave (x +-15, z +-13) so forge/bench/shelves/crystals
+        /// still fit; invisible box colliders (BuildCave) keep
+        /// gameplay bounds identical. ~11.7k tris total.</summary>
+        private void BuildProceduralCave(Transform w, Material rock,
+            Material rockDark, Material floor)
+        {
+            // UVs in world units /9 (material texture scale is 3,
+            // so the grain repeats roughly every 3 m).
+            System.Func<float, float, Vector2> wallUv =
+                (u, v) => new Vector2(u * 30f / 9f, v * 7.3f / 9f);
+            System.Func<float, float, Vector2> sideUv =
+                (u, v) => new Vector2(u * 26f / 9f, v * 7.3f / 9f);
+
+            // South wall (z=+13, faces -z: flip).
+            ShellPiece(w, GridMesh(56, 12,
+                (u, v) =>
+                {
+                    float x = Mathf.Lerp(-15f, 15f, u), y = v * 7.3f;
+                    return new Vector3(x, y,
+                        13f - CaveWallDisp(x, y, SeedSouth, 15f));
+                }, wallUv, null, flip: true), rock, "CaveWallSouth", true);
+            // North wall (z=-13, faces +z), doorway hole for the
+            // steel door (4 wide, 4.3 tall at x=0).
+            ShellPiece(w, GridMesh(56, 12,
+                (u, v) =>
+                {
+                    float x = Mathf.Lerp(-15f, 15f, u), y = v * 7.3f;
+                    return new Vector3(x, y,
+                        -13f + CaveWallDisp(x, y, SeedNorth, 15f));
+                }, wallUv,
+                (u, v) => Mathf.Abs(Mathf.Lerp(-15f, 15f, u)) < 2.05f
+                    && v * 7.3f < 4.35f,
+                flip: false), rock, "CaveWallNorth", true);
+            // West wall (x=-15, faces +x: flip).
+            ShellPiece(w, GridMesh(48, 12,
+                (u, v) =>
+                {
+                    float z = Mathf.Lerp(-13f, 13f, u), y = v * 7.3f;
+                    return new Vector3(
+                        -15f + CaveWallDisp(z, y, SeedWest, 13f), y, z);
+                }, sideUv, null, flip: true), rock, "CaveWallWest", true);
+            // East wall (x=+15, faces -x).
+            ShellPiece(w, GridMesh(48, 12,
+                (u, v) =>
+                {
+                    float z = Mathf.Lerp(-13f, 13f, u), y = v * 7.3f;
+                    return new Vector3(
+                        15f - CaveWallDisp(z, y, SeedEast, 13f), y, z);
+                }, sideUv, null, flip: false), rock, "CaveWallEast", true);
+
+            // Ceiling (faces down), displaced downward, real hole
+            // at the crack; displacement fades near the crack rim
+            // and the perimeter so it meets the walls.
+            ShellPiece(w, GridMesh(48, 42,
+                (u, v) =>
+                {
+                    float x = Mathf.Lerp(-15f, 15f, u);
+                    float z = Mathf.Lerp(-13f, 13f, v);
+                    float dx = Mathf.Max(0f,
+                        Mathf.Max(-0.5f - x, x - 3.1f));
+                    float dz = Mathf.Max(0f,
+                        Mathf.Max(2.6f - z, z - 5.6f));
+                    float crackFade = Mathf.SmoothStep(0f, 1f,
+                        Mathf.Clamp01(
+                            Mathf.Sqrt(dx * dx + dz * dz) / 1.6f));
+                    float edgeFade = Mathf.SmoothStep(0f, 1f,
+                        Mathf.Clamp01(Mathf.Min(15f - Mathf.Abs(x),
+                            13f - Mathf.Abs(z)) / 2f));
+                    float y = 7.05f - CaveNoise(x, z, 71.7f) * 0.5f
+                        * crackFade * (0.25f + 0.75f * edgeFade);
+                    return new Vector3(x, y, z);
+                },
+                (u, v) => new Vector2(u * 30f / 9f, v * 26f / 9f),
+                (u, v) =>
+                {
+                    float x = Mathf.Lerp(-15f, 15f, u);
+                    float z = Mathf.Lerp(-13f, 13f, v);
+                    return x > -0.55f && x < 3.15f
+                        && z > 2.55f && z < 5.65f;
+                },
+                flip: false), rockDark, "CaveCeiling", true);
+
+            // Floor (faces up: flip), gentle undulation that fades
+            // to flat under the central workshop area.
+            ShellPiece(w, GridMesh(40, 34,
+                (u, v) =>
+                {
+                    float x = Mathf.Lerp(-15f, 15f, u);
+                    float z = Mathf.Lerp(-13f, 13f, v);
+                    float edge = Mathf.SmoothStep(0f, 1f,
+                        Mathf.Clamp01((Mathf.Max(Mathf.Abs(x) / 15f,
+                            Mathf.Abs(z) / 13f) - 0.55f) / 0.4f));
+                    float y = -0.02f + CaveNoise(x, z, 97.3f)
+                        * 0.10f * edge;
+                    return new Vector3(x, y, z);
+                },
+                (u, v) => new Vector2(u * 30f / 9f, v * 26f / 9f),
+                null, flip: true), floor, "CaveFloor", false);
+        }
+
+        /// <summary>Noise-displaced cone mesh (stalactites /
+        /// stalagmites, v0.1.8): stacked rings with a tapering,
+        /// wobbling radius instead of a perfect primitive cone.
+        /// 8 segments x 5 rings = 80 tris.</summary>
+        private GameObject DisplacedCone(Transform parent, Vector3 pos,
+            float radius, float height, Material mat, bool pointDown,
+            float seed)
+        {
+            const int seg = 8, rings = 5;
+            var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
+            var tris = new List<int>();
+            for (int r = 0; r <= rings; r++)
+            {
+                float t = r / (float)rings; // 0 base .. 1 tip
+                float y = (pointDown ? 0.5f - t : t - 0.5f) * height;
+                float ringR = radius * (1f - t * 0.92f)
+                    * (1f + Mathf.Sin(t * 9f + seed) * 0.12f);
+                float wobbleX = Mathf.Sin(t * 5f + seed * 2f)
+                    * radius * 0.18f * t;
+                float wobbleZ = Mathf.Cos(t * 4f + seed)
+                    * radius * 0.18f * t;
+                for (int i = 0; i <= seg; i++)
+                {
+                    float a = i / (float)seg * Mathf.PI * 2f;
+                    float rr = ringR * (0.82f + CaveNoise(
+                        Mathf.Cos(a) * 1.5f + seed, t * 3f, seed) * 0.36f);
+                    verts.Add(new Vector3(
+                        wobbleX + Mathf.Cos(a) * rr, y,
+                        wobbleZ + Mathf.Sin(a) * rr));
+                    uvs.Add(new Vector2(i / (float)seg, t));
+                }
+            }
+            for (int r = 0; r < rings; r++)
+            for (int i = 0; i < seg; i++)
+            {
+                int a = r * (seg + 1) + i;
+                int b = a + 1, c = a + seg + 1, d = c + 1;
+                // Outward-facing for a tip-up cone; mirrored when
+                // pointDown flips the ring order along Y.
+                if (!pointDown)
+                {
+                    tris.Add(a); tris.Add(c); tris.Add(b);
+                    tris.Add(b); tris.Add(c); tris.Add(d);
+                }
+                else
+                {
+                    tris.Add(a); tris.Add(b); tris.Add(c);
+                    tris.Add(b); tris.Add(d); tris.Add(c);
+                }
+            }
+            var mesh = new Mesh { name = "DisplacedCone" };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            var go = new GameObject(pointDown ? "Stalactite" : "Stalagmite");
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        /// <summary>Cave wall lights (v0.1.8): warm sconces mounted
+        /// in the rock walls — 8 around the cave, 2 in the tunnel.
+        /// Each is a dark metal backplate + arm + cone shade with an
+        /// emissive bulb (2.8x, blooms like the hanging lamps) and a
+        /// shadowless warm PointLight (range 7.5) pooling light on
+        /// the wall/floor. Flicker runs in UpdateAmbientFx; F2 Low
+        /// disables half the lights (bulbs stay emissive). Order is
+        /// round-robin by wall so the Low half still covers all
+        /// four cave walls. Placement avoids the door (x +-2 north),
+        /// forge chimney (east z=-6.5), generator (west z=-0.6) and
+        /// quest anchors; housings sit proud of the flat wall faces
+        /// (cave x +-15 / z +-13, tunnel x +-4) so random wall-rock
+        /// decor reads as the sconce being set into the rock.</summary>
+        private void BuildWallLights(Transform w)
+        {
+            Material housing = Mat(new Color(0.16f, 0.16f, 0.18f),
+                0.55f, 0.7f, 0f, "metal");
+            Material bulb = Mat(new Color(1f, 0.72f, 0.38f),
+                0.3f, 0f, 2.8f);
+            // (wall point, inward direction)
+            var spots = new[]
+            {
+                // Cave, round-robin N/E/S/W for the Low half.
+                // Positions ride the procedural shell: same
+                // CaveWallDisp the mesh uses, origin sunk 0.04
+                // into the rock so the backplate reads mounted.
+                (new Vector3(-9f, 2.6f,
+                    -13f + CaveWallDisp(-9f, 2.6f, SeedNorth, 15f) - 0.04f),
+                    Vector3.forward),
+                (new Vector3(
+                    15f - CaveWallDisp(1f, 2.6f, SeedEast, 13f) + 0.04f,
+                    2.6f, 1f), Vector3.left),
+                (new Vector3(-7f, 2.6f,
+                    13f - CaveWallDisp(-7f, 2.6f, SeedSouth, 15f) + 0.04f),
+                    Vector3.back),
+                (new Vector3(
+                    -15f + CaveWallDisp(-6f, 2.6f, SeedWest, 13f) - 0.04f,
+                    2.6f, -6f), Vector3.right),
+                (new Vector3(9f, 2.6f,
+                    -13f + CaveWallDisp(9f, 2.6f, SeedNorth, 15f) - 0.04f),
+                    Vector3.forward),
+                (new Vector3(
+                    15f - CaveWallDisp(9f, 2.6f, SeedEast, 13f) + 0.04f,
+                    2.6f, 9f), Vector3.left),
+                (new Vector3(7f, 2.6f,
+                    13f - CaveWallDisp(7f, 2.6f, SeedSouth, 15f) + 0.04f),
+                    Vector3.back),
+                (new Vector3(
+                    -15f + CaveWallDisp(6f, 2.6f, SeedWest, 13f) - 0.04f,
+                    2.6f, 6f), Vector3.right),
+                // Tunnel walls (inner faces x +-4).
+                (new Vector3(-4f, 2.6f, -19.5f), Vector3.right),
+                (new Vector3(4f, 2.6f, -27.5f), Vector3.left),
+            };
+            foreach (var (pos, inward) in spots)
+            {
+                var sconce = new GameObject("WallLight");
+                sconce.transform.SetParent(w, false);
+                sconce.transform.position = pos;
+                sconce.transform.rotation =
+                    Quaternion.LookRotation(inward);
+                Transform t = sconce.transform;
+                // Backplate set into the rock, arm reaching out,
+                // cone shade over the bulb. Local +Z = into cave.
+                Box(t, new Vector3(0f, 0f, 0.06f),
+                    new Vector3(0.36f, 0.52f, 0.12f), housing);
+                Box(t, new Vector3(0f, 0.18f, 0.30f),
+                    new Vector3(0.08f, 0.08f, 0.48f), housing);
+                Cone(t, new Vector3(0f, 0.24f, 0.52f), 0.27f, 0.24f,
+                    housing, pointDown: false);
+                Sphere(t, new Vector3(0f, 0.09f, 0.52f), 0.11f, bulb);
+                Cylinder(t, new Vector3(0f, -0.05f, 0.52f),
+                    0.035f, 0.12f, housing);
+                foreach (Renderer r in
+                    sconce.GetComponentsInChildren<Renderer>())
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                _wallLights.Add(PointLight(t,
+                    new Vector3(0f, 0.05f, 0.68f),
+                    new Color(1f, 0.68f, 0.36f), 1.0f, 7.5f));
+            }
         }
 
         private void BuildForge()

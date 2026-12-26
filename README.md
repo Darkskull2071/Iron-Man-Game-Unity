@@ -1,4 +1,31 @@
-# Iron Man Game — Unity Port v0.1.7
+# Iron Man Game — Unity Port v0.1.8
+
+## v0.1.8
+
+**Procedural cave geometry.** The visible cave is now generated
+meshes instead of primitive slabs: four noise-displaced wall
+panels, a displaced ceiling with a real hole at the roof crack
+(same position/size, so the sun, crepuscular shaft and floor
+patch line up exactly as before), a gently undulating floor
+that stays flat under the workshop, and noise-displaced
+stalactite/stalagmite cones. Deterministic noise, so the cave
+is identical every launch. Gameplay is untouched: the old box
+colliders remain (invisible), so bounds, quest anchors, spawn,
+door and tunnel behave exactly as in v0.1.7. The shell casts
+two-sided shadows so sunlight still only enters through the
+crack.
+
+**Cave wall lights.** Warm sconces are now mounted in the rock
+walls — eight around the cave, two in the tunnel. Each is a dark
+metal backplate, arm and cone shade with an emissive bulb that
+blooms like the hanging lamps, plus a shadowless warm point
+light pooling on the wall and floor, with a gentle per-light
+flicker. The cave stays moody; the walls just have lit pockets
+now. F2 tiers: Low runs half the sconce lights (bulbs stay
+emissive) with pixelLightCount 2, Medium runs all of them at 8,
+High at 12. Small update on purpose — it's also the test that
+the new API-based auto-updater finds and installs an update
+immediately on launch, no clicking and no stale-cache lag.
 
 ## v0.1.7
 
