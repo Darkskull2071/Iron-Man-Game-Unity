@@ -16,6 +16,8 @@ namespace IronManGame
             new Dictionary<string, Material>();
         private readonly Dictionary<string, Texture2D> _texCache =
             new Dictionary<string, Texture2D>();
+        private readonly Dictionary<string, Texture2D> _normalCache =
+            new Dictionary<string, Texture2D>();
         private Mesh _rockMesh;
         private Mesh _coneDownMesh;
         private Mesh _coneUpMesh;
@@ -23,34 +25,123 @@ namespace IronManGame
 
         // ---------------------------------------------------------- materials
 
-        private Texture2D NoiseTexture(string kind)
+        private const int TexSize = 256;
+
+        /// <summary>Perlin noise blended at the four corners so the
+        /// texture tiles seamlessly at TexSize (v0.1.4: albedo and
+        /// normal map share this height field, so bumps line up
+        /// with the visible grain and neither shows a seam).</summary>
+        private static float TileNoise(float x, float y, float scale,
+            float offsetX, float offsetY)
         {
-            Texture2D tex;
-            if (_texCache.TryGetValue(kind, out tex)) return tex;
-            const int size = 256;
-            tex = new Texture2D(size, size, TextureFormat.RGB24, true)
-            {
-                wrapMode = TextureWrapMode.Repeat,
-                name = "noise_" + kind
-            };
+            float u = x / TexSize, v = y / TexSize;
+            float fx = x * scale + offsetX, fy = y * scale + offsetY;
+            float period = TexSize * scale;
+            float a = Mathf.PerlinNoise(fx, fy);
+            float b = Mathf.PerlinNoise(fx - period, fy);
+            float c = Mathf.PerlinNoise(fx, fy - period);
+            float d = Mathf.PerlinNoise(fx - period, fy - period);
+            return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v);
+        }
+
+        /// <summary>Procedural height for a surface kind, 0..~1.2.
+        /// Single source for both the albedo grain and the normal
+        /// map derived from it.</summary>
+        private static float HeightValue(string kind, int x, int y)
+        {
             float scale = kind == "rock" ? 0.055f
                 : kind == "floor" ? 0.09f
                 : kind == "wood" ? 0.02f : 0.14f;
             float contrast = kind == "metal" || kind == "suit" ? 0.16f : 0.42f;
-            var pixels = new Color[size * size];
-            for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++)
+            float n = TileNoise(x, y, scale, 0f, 0f) * 0.65f
+                + TileNoise(x, y, scale * 3.1f, 40f, 0f) * 0.35f;
+            if (kind == "wood")
+                // 22 whole grain cycles per tile = seamless.
+                n = 0.5f + 0.5f * Mathf.Sin(
+                    (22f * y / TexSize + n * 1.93f) * Mathf.PI * 2f);
+            return 1f - contrast + n * contrast * 1.4f;
+        }
+
+        private Texture2D NoiseTexture(string kind)
+        {
+            Texture2D tex;
+            if (_texCache.TryGetValue(kind, out tex)) return tex;
+            tex = new Texture2D(TexSize, TexSize, TextureFormat.RGB24, true)
             {
-                float n = Mathf.PerlinNoise(x * scale, y * scale) * 0.65f
-                    + Mathf.PerlinNoise(x * scale * 3.1f + 40f, y * scale * 3.1f) * 0.35f;
-                if (kind == "wood")
-                    n = 0.5f + 0.5f * Mathf.Sin((y + n * 22f) * 0.55f);
-                float v = 1f - contrast + n * contrast * 1.4f;
-                pixels[y * size + x] = new Color(v, v, v);
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4,
+                name = "noise_" + kind
+            };
+            var pixels = new Color[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+            {
+                float v = HeightValue(kind, x, y);
+                pixels[y * TexSize + x] = new Color(v, v, v);
             }
             tex.SetPixels(pixels);
             tex.Apply();
             _texCache[kind] = tex;
+            return tex;
+        }
+
+        /// <summary>Tangent-space normal map (v0.1.4) derived from
+        /// the same height field as the albedo via a Sobel gradient.
+        /// Generated in code — no binary asset, so it survives the
+        /// text-only GitHub push / in-game updater. Linear texture,
+        /// shared per surface kind across all materials.</summary>
+        private Texture2D NormalTexture(string kind)
+        {
+            Texture2D tex;
+            if (_normalCache.TryGetValue(kind, out tex)) return tex;
+            // Tuned down from first estimates: wood grain and the
+            // fine metal octave have steep pixel gradients and
+            // would rib/sparkle at full strength.
+            float strength = kind == "rock" ? 1.6f
+                : kind == "floor" ? 1.3f
+                : kind == "wood" ? 0.45f
+                : kind == "metal" ? 0.5f : 0.4f; // suit: subtle
+            var height = new float[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+                height[y * TexSize + x] = HeightValue(kind, x, y);
+            tex = new Texture2D(TexSize, TexSize, TextureFormat.RGB24,
+                true, true) // mipmaps, linear (normal data, not color)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4,
+                name = "normal_" + kind
+            };
+            var pixels = new Color[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+            {
+                int xm = (x + TexSize - 1) % TexSize;
+                int xp = (x + 1) % TexSize;
+                int ym = (y + TexSize - 1) % TexSize;
+                int yp = (y + 1) % TexSize;
+                float tl = height[ym * TexSize + xm];
+                float tc = height[ym * TexSize + x];
+                float tr = height[ym * TexSize + xp];
+                float ml = height[y * TexSize + xm];
+                float mr = height[y * TexSize + xp];
+                float bl = height[yp * TexSize + xm];
+                float bc = height[yp * TexSize + x];
+                float br = height[yp * TexSize + xp];
+                float dx = (tr + 2f * mr + br) - (tl + 2f * ml + bl);
+                float dy = (bl + 2f * bc + br) - (tl + 2f * tc + tr);
+                var normal = new Vector3(-dx * strength,
+                    -dy * strength, 1f).normalized;
+                pixels[y * TexSize + x] = new Color(
+                    normal.x * 0.5f + 0.5f,
+                    normal.y * 0.5f + 0.5f,
+                    normal.z * 0.5f + 0.5f);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _normalCache[kind] = tex;
             return tex;
         }
 
@@ -69,6 +160,18 @@ namespace IronManGame
             {
                 mat.mainTexture = NoiseTexture(texKind);
                 mat.mainTextureScale = new Vector2(3f, 3f);
+                // v0.1.4 normal mapping: procedural bump from the
+                // same height field. Rock/floor strong but matte
+                // (roughness stays 1 — no chrome-egg specular),
+                // metal/suit subtle.
+                mat.SetTexture("_BumpMap", NormalTexture(texKind));
+                mat.SetTextureScale("_BumpMap", new Vector2(3f, 3f));
+                mat.SetFloat("_BumpScale",
+                    texKind == "rock" ? 1.0f
+                    : texKind == "floor" ? 0.9f
+                    : texKind == "wood" ? 0.7f
+                    : texKind == "metal" ? 0.45f : 0.4f); // suit
+                mat.EnableKeyword("_NORMALMAP");
             }
             if (emission > 0f)
             {
@@ -153,6 +256,7 @@ namespace IronManGame
             if (!pointDown && _coneUpMesh != null) return _coneUpMesh;
             const int seg = 10;
             var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
             var tris = new List<int>();
             float tipY = pointDown ? -0.5f : 0.5f;
             float baseY = -tipY;
@@ -163,20 +267,29 @@ namespace IronManGame
                 var p0 = new Vector3(Mathf.Cos(a0) * 0.5f, baseY, Mathf.Sin(a0) * 0.5f);
                 var p1 = new Vector3(Mathf.Cos(a1) * 0.5f, baseY, Mathf.Sin(a1) * 0.5f);
                 var tip = new Vector3(0f, tipY, 0f);
+                float u0 = i / (float)seg, u1 = (i + 1) / (float)seg;
                 int b = verts.Count;
                 verts.Add(p0); verts.Add(p1); verts.Add(tip);
+                uvs.Add(new Vector2(u0, 0f));
+                uvs.Add(new Vector2(u1, 0f));
+                uvs.Add(new Vector2((u0 + u1) * 0.5f, 1f));
                 if (pointDown) { tris.Add(b); tris.Add(b + 2); tris.Add(b + 1); }
                 else { tris.Add(b); tris.Add(b + 1); tris.Add(b + 2); }
-                // Base cap fan.
+                // Base cap fan (planar UVs from the rim circle).
                 b = verts.Count;
                 verts.Add(Vector3.up * baseY); verts.Add(p1); verts.Add(p0);
+                uvs.Add(new Vector2(0.5f, 0.5f));
+                uvs.Add(new Vector2(p1.x + 0.5f, p1.z + 0.5f));
+                uvs.Add(new Vector2(p0.x + 0.5f, p0.z + 0.5f));
                 if (pointDown) { tris.Add(b); tris.Add(b + 2); tris.Add(b + 1); }
                 else { tris.Add(b); tris.Add(b + 1); tris.Add(b + 2); }
             }
             var mesh = new Mesh { name = pointDown ? "ConeDown" : "ConeUp" };
             mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
+            mesh.RecalculateTangents(); // v0.1.4: normal maps need them
             mesh.RecalculateBounds();
             if (pointDown) _coneDownMesh = mesh; else _coneUpMesh = mesh;
             return mesh;
@@ -205,8 +318,10 @@ namespace IronManGame
             Mesh src = tmp.GetComponent<MeshFilter>().sharedMesh;
             Destroy(tmp);
             Vector3[] srcVerts = src.vertices;
+            Vector2[] srcUvs = src.uv;
             int[] srcTris = src.triangles;
             var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
             var tris = new List<int>();
             var displaced = new Vector3[srcVerts.Length];
             for (int i = 0; i < srcVerts.Length; i++)
@@ -221,12 +336,19 @@ namespace IronManGame
                 verts.Add(displaced[srcTris[i]]);
                 verts.Add(displaced[srcTris[i + 1]]);
                 verts.Add(displaced[srcTris[i + 2]]);
+                // Keep the sphere's UVs so normal maps have a
+                // tangent frame (v0.1.4).
+                uvs.Add(srcUvs[srcTris[i]]);
+                uvs.Add(srcUvs[srcTris[i + 1]]);
+                uvs.Add(srcUvs[srcTris[i + 2]]);
                 tris.Add(b); tris.Add(b + 1); tris.Add(b + 2);
             }
             _rockMesh = new Mesh { name = "Rock" };
             _rockMesh.SetVertices(verts);
+            _rockMesh.SetUVs(0, uvs);
             _rockMesh.SetTriangles(tris, 0);
             _rockMesh.RecalculateNormals(); // flat: vertices are unshared
+            _rockMesh.RecalculateTangents();
             _rockMesh.RecalculateBounds();
             return _rockMesh;
         }
@@ -256,6 +378,7 @@ namespace IronManGame
         {
             const int ringSeg = 36, tubeSeg = 12;
             var verts = new List<Vector3>();
+            var uvs = new List<Vector2>();
             var tris = new List<int>();
             for (int i = 0; i <= ringSeg; i++)
             {
@@ -266,6 +389,8 @@ namespace IronManGame
                     float r = ringRadius + Mathf.Cos(b) * tubeRadius;
                     verts.Add(new Vector3(Mathf.Cos(a) * r,
                         Mathf.Sin(b) * tubeRadius, Mathf.Sin(a) * r));
+                    uvs.Add(new Vector2(i / (float)ringSeg,
+                        j / (float)tubeSeg));
                 }
             }
             for (int i = 0; i < ringSeg; i++)
@@ -278,8 +403,10 @@ namespace IronManGame
             }
             var mesh = new Mesh { name = "Torus" };
             mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
             mesh.RecalculateBounds();
             return mesh;
         }
@@ -865,7 +992,7 @@ namespace IronManGame
                 Mat(new Color(0.45f, 0.36f, 0.26f), 1f, 0f, 0f, "floor"));
 
             // Distant mountains + clouds.
-            Material mtn = Mat(new Color(0.42f, 0.47f, 0.55f), 1f);
+            Material mtn = Mat(new Color(0.42f, 0.47f, 0.55f), 1f, 0f, 0f, "rock");
             Material snow = Mat(new Color(0.92f, 0.95f, 1f), 0.9f);
             foreach (Vector3 mp in new[]
             {

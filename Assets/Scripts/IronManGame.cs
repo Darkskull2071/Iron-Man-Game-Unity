@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.3) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.4) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.3";
+        public const string Version = "0.1.4";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -934,7 +934,7 @@ namespace IronManGame
                 _doorRenderer.sharedMaterial = Mat(
                     Color.Lerp(new Color(0.42f, 0.44f, 0.48f),
                         new Color(0.85f, 0.46f, 0.24f), heat),
-                    0.55f, 0.7f, heat * 1.4f);
+                    0.55f, 0.7f, heat * 1.4f, "metal");
             }
             if (_doorHp > 0f) return;
             _doorOpen = true;

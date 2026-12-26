@@ -1,4 +1,18 @@
-# Iron Man Game — Unity Port v0.1.3
+# Iron Man Game — Unity Port v0.1.4
+
+## v0.1.4
+
+**Normal mapping.** Every procedural surface — cave rock, floor,
+tunnel, mountains, workshop walls, crates, door/metal, and the
+suits — now has a tangent-space normal map generated in code from
+the same height field as its albedo grain (Sobel gradient, seamless
+tiling, shared per surface kind, no binary assets). Rock and floor
+bump strongest but stay fully matte; metal and suit bump is subtle.
+Custom cone/rock/torus meshes gained UVs + tangents so the maps
+light correctly. Kenney OBJ models keep their baked vertex
+colors/colormap without normal maps (no tangent guarantee there).
+Delivered through the in-game updater: Play → UPDATE on the title
+screen → stop Play → Play again.
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
 Spawn in a cave, build the Mark I from scrap, burn through the steel
