@@ -1,1 +1,1 @@
-{"notes":"Auto-updater: the title screen checks for updates on launch and installs them in-game.","url":"https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip","version":"0.1.2"}
+{"notes":"Fix: title-screen buttons work now (missing EventSystem) - START is clickable, Enter/A also starts.","url":"https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip","version":"0.1.3"}

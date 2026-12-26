@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.2) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.3) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.2";
+        public const string Version = "0.1.3";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -222,6 +222,15 @@ namespace IronManGame
                     || Input.GetKeyDown(KeyCode.JoystickButton7)
                     || Input.GetKeyDown(KeyCode.JoystickButton1)) // B
                     SetState(State.Playing);
+            }
+            else if (_state == State.Title)
+            {
+                // Belt and braces: START also works from keyboard /
+                // controller, not just a mouse click on the button.
+                if (Input.GetKeyDown(KeyCode.Return)
+                    || Input.GetKeyDown(KeyCode.KeypadEnter)
+                    || Input.GetKeyDown(KeyCode.JoystickButton0)) // A
+                    OnStart();
             }
         }
 

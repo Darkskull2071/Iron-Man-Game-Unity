@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace IronManGame
@@ -74,6 +75,9 @@ namespace IronManGame
             label.color = color == default(Color) ? Color.white : color;
             label.horizontalOverflow = HorizontalWrapMode.Wrap;
             label.verticalOverflow = VerticalWrapMode.Overflow;
+            // Labels never need clicks; keep them from eating raycasts
+            // meant for buttons underneath (e.g. wide status text).
+            label.raycastTarget = false;
             var shadow = go.AddComponent<Shadow>();
             shadow.effectColor = new Color(0f, 0f, 0f, 0.65f);
             shadow.effectDistance = new Vector2(1.5f, -1.5f);
@@ -119,6 +123,17 @@ namespace IronManGame
 
         private void BuildUi()
         {
+            // uGUI buttons receive NO clicks without an EventSystem.
+            // The bootstrap scene has none and a code-built Canvas
+            // doesn't create one (only the editor menu does) — this
+            // was why START was dead on the title screen (v0.1.3 fix).
+            if (EventSystem.current == null)
+            {
+                var eventGo = new GameObject("EventSystem");
+                eventGo.AddComponent<EventSystem>();
+                eventGo.AddComponent<StandaloneInputModule>();
+            }
+
             var canvasGo = new GameObject("Canvas", typeof(RectTransform));
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
@@ -154,7 +169,13 @@ namespace IronManGame
                 new Vector2(1100f, 100f), bold: true);
             MakeText(t, "Version " + Version, 26, center, new Vector2(0f, 82f),
                 new Vector2(600f, 40f), color: new Color(0.95f, 0.80f, 0.45f));
-            MakeButton(t, "▶  START", new Vector2(0f, -6f), OnStart);
+            var startButton = MakeButton(t, "▶  START",
+                new Vector2(0f, -6f), OnStart);
+            // Pre-select START so controller/keyboard navigation
+            // (Ally sticks + A, or Enter) works without a mouse.
+            if (EventSystem.current != null)
+                EventSystem.current.SetSelectedGameObject(
+                    startButton.gameObject);
             MakeButton(t, "CONTROLS", new Vector2(0f, -74f),
                 () => ShowControls(State.Title));
             MakeButton(t, "CHECK FOR UPDATES", new Vector2(0f, -142f),
