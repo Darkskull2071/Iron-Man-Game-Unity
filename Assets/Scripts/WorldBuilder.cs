@@ -710,6 +710,32 @@ namespace IronManGame
             return wrap;
         }
 
+        private Texture2D _particleSprite;
+
+        /// <summary>Procedural radial-falloff particle sprite
+        /// (soft dot), shared by all CPU particle systems.</summary>
+        private Texture2D ParticleSprite()
+        {
+            if (_particleSprite != null) return _particleSprite;
+            const int n = 64;
+            var tex = new Texture2D(n, n,
+                TextureFormat.RGBA32, false);
+            for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = (x + 0.5f) / n * 2f - 1f;
+                float dy = (y + 0.5f) / n * 2f - 1f;
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                float a = Mathf.Clamp01(1f - d);
+                a = a * a * (3f - 2f * a);
+                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
+            }
+            tex.Apply();
+            tex.wrapMode = TextureWrapMode.Clamp;
+            _particleSprite = tex;
+            return tex;
+        }
+
         private ParticleSystem MakeParticles(Transform parent, Vector3 pos,
             Color color, float size, float lifetime, float speed,
             int maxParticles, float coneAngle = 25f, float gravity = 0f,
@@ -747,6 +773,23 @@ namespace IronManGame
             if (particleMat.HasProperty("_UnlitColor"))
                 particleMat.SetColor("_UnlitColor", color);
             particleMat.color = color;
+            // v0.1.20: HDRP/Particles/Unlit with no texture
+            // renders raw white squares (Tucker's screenshot:
+            // square-pixel cluster by the forge = shaft dust).
+            // Give every particle system a procedural radial
+            // falloff sprite + transparent additive blending.
+            Texture2D sprite = ParticleSprite();
+            if (particleMat.HasProperty("_BaseColorMap"))
+                particleMat.SetTexture("_BaseColorMap", sprite);
+            if (particleMat.HasProperty("_MainTex"))
+                particleMat.SetTexture("_MainTex", sprite);
+            if (particleMat.HasProperty("_SurfaceType"))
+                particleMat.SetFloat("_SurfaceType", 1f);
+            if (particleMat.HasProperty("_BlendMode"))
+                particleMat.SetFloat("_BlendMode", 1f);
+            if (particleMat.HasProperty("_AlphaCutoffEnable"))
+                particleMat.SetFloat("_AlphaCutoffEnable", 0f);
+            particleMat.renderQueue = 3000;
             renderer.material = particleMat;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
@@ -1258,7 +1301,8 @@ namespace IronManGame
             }
 
             // Forge alcove (east of chamber), bench (hall west),
-            // ONE Mark I suit bay (chamber east wall).
+            // Mark I suit stand flush on chamber south wall
+            // (v0.1.20: bay structure removed, forge path clear).
             BuildForge(new Vector3(6.35f, 0f, 5.93f), 0f);
             BuildWorkbench(CaveBenchPos - Vector3.up, 90f);
             // Reactor charging dock + holo accents at bench.
@@ -1268,12 +1312,12 @@ namespace IronManGame
                 0.03f, holo, new Vector3(90f, 0f, 0f),
                 "HoloRing").GetComponent<Renderer>()
                 .shadowCastingMode = ShadowCastingMode.Off;
-            Box(w, new Vector3(-2.78f, 1.75f, 1.35f),
-                new Vector3(0.04f, 0.62f, 0.95f), holo)
+            Box(w, new Vector3(-2.88f, 1.75f, 1.35f),
+                new Vector3(0.03f, 0.45f, 0.70f), holo)
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
-            Box(w, new Vector3(-2.78f, 1.15f, 1.35f),
-                new Vector3(0.04f, 0.30f, 0.70f), holo)
+            Box(w, new Vector3(-2.88f, 1.22f, 1.35f),
+                new Vector3(0.03f, 0.22f, 0.52f), holo)
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
             PointLight(w, new Vector3(-2.2f, 1.8f, 0.5f),
@@ -1365,13 +1409,25 @@ namespace IronManGame
             return go;
         }
 
-        /// <summary>ONE Mark I suit bay on the chamber east
-        /// wall (v0.1.16; Mark II/III get a house later).
-        /// Backplate, pylons, holo strip, floor disc; the
-        /// suit frame parts reveal as the quest builds.</summary>
+        /// <summary>v0.1.20: suit bay structure REMOVED at
+        /// Tucker's request — the backplate/pylons/blue holo
+        /// frame blocked the walkway and sightline from the
+        /// chamber to the forge. Only the Mark I suit stand
+        /// remains, flush against the chamber south wall,
+        /// well clear of the forge path. Frame parts still
+        /// reveal as the quest builds.</summary>
         private void BuildSuitBay(Transform w, Material rockDark,
             Material metal, Material holo)
         {
+            // Low dark floor plate + stand only. No blue,
+            // nothing tall, nothing in the way.
+            Cylinder(w, new Vector3(-1.9f, 0.03f, 8.45f), 0.62f,
+                0.06f, metal, collider: false);
+            BuildSuitFrame(new Vector3(-1.9f, 0.06f, 8.5f), 180f);
+            return;
+#pragma warning disable CS0162 // old bay kept dormant below
+            if (false)
+            {
             Box(w, new Vector3(2.82f, 1.7f, 6.9f),
                 new Vector3(0.18f, 3.4f, 1.7f), metal, true);
             foreach (float z in new[] { 6.02f, 7.78f })
@@ -1398,6 +1454,8 @@ namespace IronManGame
             PointLight(w, new Vector3(1.7f, 2.4f, 6.9f),
                 new Color(0.55f, 0.85f, 1f), 0.55f, 6f);
             BuildSuitFrame(new Vector3(2.35f, 0.12f, 6.9f), -90f);
+            }
+#pragma warning restore CS0162
         }
 
         private void BuildCaveLegacy()
@@ -2264,13 +2322,13 @@ namespace IronManGame
                 new Vector3(-1.9f, 0.26f, 1.2f),  // workbench
                 new Vector3(0.2f, 0.26f, 3.2f),
                 new Vector3(1.6f, 0.26f, 5.6f),
-                new Vector3(2.3f, 0.3f, 6.6f),    // suit bay
+                new Vector3(-1.9f, 0.3f, 8.3f),  // suit stand
             }, cable);
             BuildCable(w, new[]
             {
                 new Vector3(5.6f, 0.3f, 5.4f),    // forge
                 new Vector3(3.6f, 0.26f, 4.4f),
-                new Vector3(2.6f, 0.26f, 6.2f),   // suit bay
+                new Vector3(-1.6f, 0.26f, 8.1f), // suit stand
             }, cable);
             BuildCable(w, new[]
             {
@@ -2414,7 +2472,7 @@ namespace IronManGame
                 metal);
             for (int i = 0; i < 9; i++)
                 Sphere(w, new Vector3(
-                    -0.3f + Random.Range(-0.4f, 0.4f),
+                    -1.05f + Random.Range(-0.3f, 0.3f),
                     1.35f + Random.Range(0f, 0.18f),
                     Random.Range(-0.75f, 0.75f)),
                     Random.Range(0.13f, 0.22f),
@@ -2422,18 +2480,22 @@ namespace IronManGame
             // CPU fire fallback + GPU fire (v0.1.9); GPU sim
             // is world-space, so it gets the world position.
             ParticleSystem cpuFlames = MakeParticles(w,
-                new Vector3(-0.3f, 1.6f, 0f),
+                new Vector3(-1.15f, 1.55f, 0f),
                 new Color(1f, 0.6f, 0.2f, 0.8f), 0.18f, 0.8f,
                 1.4f, 90, 22f);
             ParticleSystem cpuSparks = MakeParticles(w,
-                new Vector3(-0.3f, 1.7f, 0f),
+                new Vector3(-1.15f, 1.65f, 0f),
                 new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f,
                 1.8f, 50, 18f);
             var gpuFireGo = new GameObject("GpuForgeFire");
             gpuFireGo.transform.SetParent(_world, false);
             _gpuFire = gpuFireGo.AddComponent<GpuForgeFire>();
+            // v0.1.20: emitter at the mouth front (local
+            // x -1.15, just outside the stone face at -1.1).
+            // It was at -0.3, inside the solid forge/hood
+            // geometry — coals showed, flames were occluded.
             Vector3 fireWorld = forgeGo.transform.TransformPoint(
-                new Vector3(-0.3f, 1.5f, 0f));
+                new Vector3(-1.15f, 1.45f, 0f));
             if (_gpuFire.Initialize(fireWorld,
                     new Vector3(0.34f, 0f, 0.62f)))
             {

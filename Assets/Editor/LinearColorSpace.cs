@@ -1,35 +1,33 @@
+using System.Reflection;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace IronManGame.Editor
 {
     /// <summary>
-    /// Project-settings guard, run on every editor load.
+    /// Project-settings + scene guard, run on editor load
+    /// and whenever a scene opens.
     ///
-    /// v0.1.16: HDRP does not support Gamma color space
-    /// ("High Definition Render Pipeline doesn't support
-    /// Gamma mode") — root cause of the dark/broken HDRP
-    /// lighting in v0.1.12-0.1.15. Force Linear; Unity
-    /// reimports assets once and HDRP then renders as
-    /// authored. Also clears any legacy procedural skybox
-    /// so the HDRP Physically Based Sky owns the sky
-    /// (deprecated Procedural Sky warning).
-    ///
-    /// v0.1.17: the minimal ProjectSettings.asset shipped
-    /// in v0.1.16 let Unity default active Input handling
-    /// to the Input System package, but the game reads
-    /// legacy UnityEngine.Input — Console flooded with
-    /// InvalidOperationException and controls were dead.
-    /// Force m_ActiveInputHandler = 2 (Both: legacy Input
-    /// works, Input System package stays available for
-    /// HDRP dependencies). PlayerSettings has no public
-    /// setter for this, so go through SerializedObject on
-    /// the ProjectSettings asset. Unity may prompt for an
-    /// editor restart after the change; that is expected.
+    /// v0.1.16: HDRP does not support Gamma color space —
+    /// force Linear. Also clears any legacy procedural
+    /// skybox so HDRP Physically Based Sky owns the sky.
+    /// v0.1.17: force active Input handling = Both (2);
+    /// the game reads legacy UnityEngine.Input.
+    /// v0.1.20: Tucker's Console still showed the deprecated
+    /// Procedural Sky warning, ~18 missing-script warnings,
+    /// and "m_ActiveInputHandler not found". His locally
+    /// saved Main.unity carries the procedural skybox (the
+    /// shipped scene already has m_SkyboxMaterial: 0), so
+    /// clear it on scene open and save; strip missing-script
+    /// components from scene objects the same way; and find
+    /// the input-handler property by scanning every object
+    /// in ProjectSettings.asset plus a PlayerSettings
+    /// reflection fallback, instead of assuming assets[0].
     ///
     /// Filename kept as LinearColorSpace.cs so the
-    /// overwrite-only updater replaces the v0.1.16 copy
-    /// instead of leaving a stale duplicate behind.
+    /// overwrite-only updater replaces older copies.
     /// </summary>
     [InitializeOnLoad]
     public static class LinearColorSpace
@@ -37,69 +35,153 @@ namespace IronManGame.Editor
         static LinearColorSpace()
         {
             EnforceProjectSettings();
+            EditorSceneManager.sceneOpened += OnSceneOpened;
+            EditorApplication.delayCall += () =>
+                CleanScene(SceneManager.GetActiveScene());
+        }
+
+        private static void OnSceneOpened(Scene scene,
+            OpenSceneMode mode)
+        {
+            CleanScene(scene);
+        }
+
+        /// <summary>Clear a deprecated procedural skybox and
+        /// remove missing-script components; save the scene
+        /// only if something actually changed and we are not
+        /// in Play mode.</summary>
+        private static void CleanScene(Scene scene)
+        {
+            if (!scene.IsValid() || !scene.isLoaded
+                || EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+            bool changed = false;
             if (RenderSettings.skybox != null
                 && RenderSettings.skybox.shader != null
                 && RenderSettings.skybox.shader.name
                     == "Skybox/Procedural")
             {
                 RenderSettings.skybox = null;
+                changed = true;
                 Debug.Log("IronManGame: cleared deprecated "
                     + "Procedural Sky skybox.");
             }
+            int removed = 0;
+            foreach (GameObject go in
+                scene.GetRootGameObjects())
+                removed += StripMissingScripts(go.transform);
+            if (removed > 0)
+            {
+                changed = true;
+                Debug.Log("IronManGame: removed " + removed
+                    + " missing-script component(s) from "
+                    + scene.name + ".");
+            }
+            if (changed && !string.IsNullOrEmpty(scene.path))
+            {
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+
+        private static int StripMissingScripts(Transform t)
+        {
+            int removed = GameObjectUtility
+                .RemoveMonoBehavioursWithMissingScript(
+                    t.gameObject);
+            for (int i = 0; i < t.childCount; i++)
+                removed += StripMissingScripts(t.GetChild(i));
+            return removed;
         }
 
         private static void EnforceProjectSettings()
         {
+            bool colorDone = false;
+            bool inputDone = false;
             Object[] assets = AssetDatabase
                 .LoadAllAssetsAtPath(
                     "ProjectSettings/ProjectSettings.asset");
-            if (assets == null || assets.Length == 0
-                || assets[0] == null)
+            if (assets != null)
             {
-                // Fall back to the public API for color
-                // space; input handler has no public API.
-                if (PlayerSettings.colorSpace
-                    != ColorSpace.Linear)
-                    PlayerSettings.colorSpace
-                        = ColorSpace.Linear;
-                Debug.LogWarning("IronManGame: could not "
-                    + "load ProjectSettings.asset to enforce "
-                    + "input handling.");
-                return;
+                foreach (Object asset in assets)
+                {
+                    if (asset == null) continue;
+                    var so = new SerializedObject(asset);
+                    if (!colorDone)
+                        colorDone = TrySetInt(so,
+                            "m_ActiveColorSpace", 1,
+                            "color space set to Linear "
+                            + "(HDRP requirement). Unity may "
+                            + "reimport assets once.");
+                    if (!inputDone)
+                        inputDone = TrySetInt(so,
+                            "m_ActiveInputHandler", 2,
+                            "active Input handling set to "
+                            + "Both (legacy Input + Input "
+                            + "System package). Restart the "
+                            + "editor if Unity asks.");
+                    so.ApplyModifiedProperties();
+                }
             }
-
-            var so = new SerializedObject(assets[0]);
-            bool changed = false;
-            changed |= SetInt(so, "m_ActiveColorSpace", 1,
-                "color space set to Linear "
-                + "(HDRP requirement). Unity may reimport "
-                + "assets once.");
-            changed |= SetInt(so, "m_ActiveInputHandler", 2,
-                "active Input handling set to Both "
-                + "(legacy Input + Input System package). "
-                + "Restart the editor if Unity asks.");
-            if (changed)
+            if (!colorDone
+                && PlayerSettings.colorSpace
+                    != ColorSpace.Linear)
             {
-                so.ApplyModifiedProperties();
-                AssetDatabase.SaveAssets();
+                PlayerSettings.colorSpace = ColorSpace.Linear;
+                colorDone = true;
+            }
+            if (!inputDone)
+                inputDone = TryPlayerSettingsInputHandler();
+            if (!inputDone)
+                Debug.LogWarning("IronManGame: could not "
+                    + "enforce active Input handling; set "
+                    + "Player > Active Input Handling to "
+                    + "Both manually if controls are dead.");
+        }
+
+        /// <summary>PlayerSettings.activeInputHandler exists
+        /// in newer Unity but is not public on every version;
+        /// set it by reflection when present.</summary>
+        private static bool TryPlayerSettingsInputHandler()
+        {
+            try
+            {
+                PropertyInfo prop = typeof(PlayerSettings)
+                    .GetProperty("activeInputHandler",
+                        BindingFlags.Public
+                        | BindingFlags.NonPublic
+                        | BindingFlags.Static);
+                if (prop == null || !prop.CanWrite)
+                    return false;
+                object value = System.Enum.ToObject(
+                    prop.PropertyType, 2); // Both
+                object current = prop.GetValue(null, null);
+                if (current != null && current.Equals(value))
+                    return true;
+                prop.SetValue(null, value, null);
+                Debug.Log("IronManGame: active Input handling "
+                    + "set to Both via PlayerSettings. "
+                    + "Restart the editor if Unity asks.");
+                return true;
+            }
+            catch (System.Exception)
+            {
+                return false;
             }
         }
 
-        private static bool SetInt(SerializedObject so,
+        /// <summary>True when the property exists (whether or
+        /// not it needed changing).</summary>
+        private static bool TrySetInt(SerializedObject so,
             string property, int value, string logMessage)
         {
-            SerializedProperty prop
-                = so.FindProperty(property);
-            if (prop == null)
+            SerializedProperty prop = so.FindProperty(property);
+            if (prop == null) return false;
+            if (prop.intValue != value)
             {
-                Debug.LogWarning("IronManGame: "
-                    + property + " not found in "
-                    + "ProjectSettings; skipped.");
-                return false;
+                prop.intValue = value;
+                Debug.Log("IronManGame: " + logMessage);
             }
-            if (prop.intValue == value) return false;
-            prop.intValue = value;
-            Debug.Log("IronManGame: " + logMessage);
             return true;
         }
     }

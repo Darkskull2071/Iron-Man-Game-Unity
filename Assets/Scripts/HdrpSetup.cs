@@ -297,9 +297,13 @@ namespace IronManGame
                 // (v0.1.12-14 set 1 = simple clouds; volumetric
                 // is the point of HDRP here).
                 SetParamAny(env, 2, "cloudType", "cloudsType");
-                // AmbientMode: Dynamic 0, Static 1.
-                SetParamAny(env, 1, "ambientMode",
-                    "ambientLightingMode");
+                // AmbientMode: Dynamic 0, Static 1. HDRP 17
+                // renamed the field (v0.1.18 Console: both old
+                // candidates missed) — skyAmbientMode is the
+                // current name; keep the old ones as fallback.
+                SetParamAny(env, 1, "skyAmbientMode",
+                    "ambientMode", "ambientLightingMode",
+                    "ambientSkyMode");
                 // #101824 family, scaled ~5x: in HDRP physical
                 // units the raw hex is effectively black (v0.1.14
                 // black-cave hotfix). Still cool slate vs warm
@@ -307,10 +311,17 @@ namespace IronManGame
                 // v0.1.15: another ~3x. Cave still far too
                 // dark in Tucker's v0.1.14 shot; overshoot and
                 // let ACES roll off.
+                // v0.1.20: wider candidate net for the static
+                // ambient colour (all three old names missed
+                // in v0.1.18). If every name still misses, the
+                // cave ambient is carried by the bounce/fill
+                // lights + reflection probe regardless.
                 SetParamAny(env,
-                    new Color(0.30f, 0.42f, 0.62f), // v0.1.16 Linear: back to slate scale
-                    "staticAmbientColor", "ambientColor",
-                    "staticLightingSkyAmbientColor");
+                    new Color(0.30f, 0.42f, 0.62f),
+                    "staticLightingSkyAmbientColor",
+                    "staticAmbientSkyColor",
+                    "skyAmbientColor", "ambientSkyColor",
+                    "staticAmbientColor", "ambientColor");
                 object sky = AddOverride(profile,
                     hd + "PhysicallyBasedSky");
                 SetParamAny(sky, 0.6f, "aerosolDensity");

@@ -1,4 +1,15 @@
-# Iron Man Game — Unity Port v0.1.18
+# Iron Man Game — Unity Port v0.1.20
+
+## v0.1.20
+
+Hotfix: suit bay structure removed (it blocked the chamber-to-forge
+walkway/sightline; Mark I stand now flush on the chamber south wall,
+no blue frame), forge fire emitter moved to the forge mouth front
+(flames were occluded inside the forge geometry), CPU particles get
+a procedural radial sprite (no more white squares), HDRP ambient
+field-name candidates updated, editor guard clears deprecated
+Procedural Sky + missing scripts from the saved scene and enforces
+input handling more robustly.
 
 ## v0.1.18
 
