@@ -18,6 +18,10 @@ namespace IronManGame
             new Dictionary<string, Texture2D>();
         private readonly Dictionary<string, Texture2D> _normalCache =
             new Dictionary<string, Texture2D>();
+        private readonly Dictionary<string, Texture2D> _pbrCache =
+            new Dictionary<string, Texture2D>();
+        private readonly Dictionary<string, Texture2D> _aoCache =
+            new Dictionary<string, Texture2D>();
         private Mesh _rockMesh;
         private Mesh _coneDownMesh;
         private Mesh _coneUpMesh;
@@ -145,6 +149,117 @@ namespace IronManGame
             return tex;
         }
 
+
+        /// <summary>Normalized height 0..1 for PBR/AO derivation.
+        /// HeightValue ranges differ by kind (metal/suit are
+        /// low-contrast), so normalize per kind.</summary>
+        private static float Height01(string kind, int x, int y)
+        {
+            float h = HeightValue(kind, x, y);
+            return kind == "metal" || kind == "suit"
+                ? Mathf.InverseLerp(0.82f, 1.07f, h)
+                : Mathf.InverseLerp(0.55f, 1.15f, h);
+        }
+
+        /// <summary>Metallic/smoothness map (v0.1.6), Unity Standard
+        /// packing: RGB = metallic factor, A = smoothness factor.
+        /// Both multiply the material's _Metallic/_Glossiness
+        /// sliders, so the map encodes RELATIVE variation and the
+        /// per-material values still set the base: worn high spots
+        /// on metal/suit go smoother and more metallic, damp low
+        /// patches on rock/floor pick up a slight sheen, wood grain
+        /// ridges polish a little. Generated in code from the same
+        /// height field as albedo/normal — no binary asset.</summary>
+        private Texture2D MetallicGlossTexture(string kind)
+        {
+            Texture2D tex;
+            if (_pbrCache.TryGetValue(kind, out tex)) return tex;
+            tex = new Texture2D(TexSize, TexSize, TextureFormat.RGBA32,
+                true, true) // mipmaps, linear (data, not color)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4,
+                name = "metallicgloss_" + kind
+            };
+            var pixels = new Color[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+            {
+                float t = Height01(kind, x, y); // 0 low .. 1 high
+                // Large soft patches so variation isn't uniform.
+                float patch = TileNoise(x, y, 0.02f, 80f, 30f);
+                float worn = Mathf.SmoothStep(0.45f, 0.95f, t)
+                    * (0.55f + 0.45f * patch);
+                float damp = (1f - t) * (1f - t)
+                    * Mathf.SmoothStep(0.35f, 0.85f, patch);
+                float metallicFactor, smoothnessFactor;
+                switch (kind)
+                {
+                    case "metal":
+                        metallicFactor = 0.55f + 0.45f * worn;
+                        smoothnessFactor = 0.45f + 0.55f * worn;
+                        break;
+                    case "suit":
+                        metallicFactor = 0.60f + 0.40f * worn;
+                        smoothnessFactor = 0.50f + 0.50f * worn;
+                        break;
+                    case "wood":
+                        metallicFactor = 0.80f + 0.20f * t;
+                        smoothnessFactor = 0.35f + 0.45f * t;
+                        break;
+                    case "floor":
+                        metallicFactor = 0.70f + 0.30f * t;
+                        smoothnessFactor = 0.22f + 0.63f * damp;
+                        break;
+                    default: // rock
+                        metallicFactor = 0.70f + 0.30f * t;
+                        smoothnessFactor = 0.15f + 0.85f * damp;
+                        break;
+                }
+                pixels[y * TexSize + x] = new Color(metallicFactor,
+                    metallicFactor, metallicFactor, smoothnessFactor);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _pbrCache[kind] = tex;
+            return tex;
+        }
+
+        /// <summary>Ambient occlusion map (v0.1.6) from the height
+        /// field: crevices/low areas darker, high spots full bright.
+        /// Standard shader reads the green channel; all channels are
+        /// set equal. _OcclusionStrength in Mat() sets how deep it
+        /// goes per kind. No keyword needed for occlusion in the
+        /// Standard shader — assigning the texture is enough.</summary>
+        private Texture2D OcclusionTexture(string kind)
+        {
+            Texture2D tex;
+            if (_aoCache.TryGetValue(kind, out tex)) return tex;
+            tex = new Texture2D(TexSize, TexSize, TextureFormat.RGB24,
+                true, true) // mipmaps, linear
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Trilinear,
+                anisoLevel = 4,
+                name = "occlusion_" + kind
+            };
+            float floorAo = kind == "rock" || kind == "floor" ? 0.42f
+                : kind == "wood" ? 0.60f : 0.75f; // metal/suit: gentle
+            var pixels = new Color[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+            {
+                float t = Height01(kind, x, y);
+                float ao = Mathf.Lerp(floorAo, 1f, Mathf.Pow(t, 0.7f));
+                pixels[y * TexSize + x] = new Color(ao, ao, ao);
+            }
+            tex.SetPixels(pixels);
+            tex.Apply();
+            _aoCache[kind] = tex;
+            return tex;
+        }
+
         /// <summary>Cached Standard material. emission &gt; 0 = emissive.</summary>
         private Material Mat(Color color, float roughness = 0.9f,
             float metallic = 0f, float emission = 0f, string texKind = null)
@@ -172,6 +287,28 @@ namespace IronManGame
                     : texKind == "wood" ? 0.7f
                     : texKind == "metal" ? 0.45f : 0.4f); // suit
                 mat.EnableKeyword("_NORMALMAP");
+                // v0.1.6 full PBR maps: metallic/smoothness
+                // variation + baked-style AO, same height field.
+                // The map multiplies the sliders, so give matte
+                // kinds a small gloss floor or their damp-sheen
+                // variation would be multiplied by zero.
+                float glossFloor = texKind == "rock" ? 0.22f
+                    : texKind == "floor" ? 0.20f
+                    : texKind == "wood" ? 0.25f : 0f;
+                if (1f - roughness < glossFloor)
+                    mat.SetFloat("_Glossiness", glossFloor);
+                mat.SetTexture("_MetallicGlossMap",
+                    MetallicGlossTexture(texKind));
+                mat.SetTextureScale("_MetallicGlossMap",
+                    new Vector2(3f, 3f));
+                mat.EnableKeyword("_METALLICGLOSSMAP");
+                mat.SetTexture("_OcclusionMap",
+                    OcclusionTexture(texKind));
+                mat.SetTextureScale("_OcclusionMap",
+                    new Vector2(3f, 3f));
+                mat.SetFloat("_OcclusionStrength",
+                    texKind == "rock" || texKind == "floor" ? 0.85f
+                    : texKind == "wood" ? 0.7f : 0.55f);
             }
             if (emission > 0f)
             {
@@ -610,8 +747,10 @@ namespace IronManGame
                 ShadowCastingMode.Off;
             _beamMesh.SetActive(false);
 
-            BuildBody();
-            BuildGauntlets();
+            // v0.1.6: player model removed at Tucker's request —
+            // no body/gauntlets are built. Weapons/flight effects
+            // are camera-relative, so nothing else changes. (This
+            // also means no player shadow in the sun patch.)
             ApplyLook();
         }
 

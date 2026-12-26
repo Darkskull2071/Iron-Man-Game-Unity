@@ -4,11 +4,14 @@ using UnityEngine;
 namespace IronManGame
 {
     /// <summary>
-    /// First-person body: look down and you see torso, legs and boots
-    /// that match the worn suit (plain clothes with no suit, bulky
-    /// grey Mark I, silver Mark II, red/gold Mark III). Legs swing
-    /// when walking; the body leans and legs trail in flight.
-    /// Gauntlets/forearms are camera-attached, FPS style.
+    /// Player model REMOVED in v0.1.6 at Tucker's request: no
+    /// visible body, legs, arms or gauntlets in first person. The
+    /// build/apply/update entry points below are no-ops (call sites
+    /// in WorldBuilder/IronManGame are unchanged or removed), and
+    /// the old construction code is kept only so the model can be
+    /// restored later if he asks. Weapon/flight effects never
+    /// referenced gauntlet transforms — they originate from the
+    /// camera — so removal changes nothing else. No player shadow.
     /// </summary>
     public partial class IronManGame
     {
@@ -44,6 +47,8 @@ namespace IronManGame
 
         private void BuildBody()
         {
+            return; // v0.1.6: player model removed (see class note)
+            // ReSharper disable once HeuristicUnreachableCode
             var root = new GameObject("Body");
             root.transform.SetParent(_player.transform, false);
             _bodyRoot = root.transform;
@@ -112,6 +117,7 @@ namespace IronManGame
 
         private void BuildGauntlets()
         {
+            return; // v0.1.6: player model removed
             BuildGauntlet(-1f);
             BuildGauntlet(1f);
         }
@@ -168,6 +174,7 @@ namespace IronManGame
 
         private void ApplyBodySuit(int mark)
         {
+            return; // v0.1.6: no body to recolor
             bool suited = mark > 0;
             Color primary = suited ? SuitColors[mark]
                 : new Color(0.22f, 0.24f, 0.30f);          // dark shirt
@@ -221,6 +228,7 @@ namespace IronManGame
 
         private void UpdateBody(float dt, bool flying, float wishLen, float speed)
         {
+            return; // v0.1.6: no body to animate (avoids null limbs)
             _moveAmount = Mathf.MoveTowards(_moveAmount,
                 wishLen > 0.1f && _controller.isGrounded ? 1f : 0f, dt * 6f);
             _flightAmount = Mathf.MoveTowards(_flightAmount,

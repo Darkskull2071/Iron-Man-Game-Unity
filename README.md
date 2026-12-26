@@ -1,4 +1,36 @@
-# Iron Man Game — Unity Port v0.1.5
+# Iron Man Game — Unity Port v0.1.6
+
+## v0.1.6
+
+**Full PBR maps, player model removed, fully automatic updates.**
+
+- **PBR texture maps:** every procedural surface now also gets a
+  metallic/smoothness map (Unity Standard packing: RGB metallic,
+  A smoothness) and an ambient-occlusion map, both generated in
+  code from the same height field as the albedo and normal map —
+  no binary assets. Worn high spots on metal/suit go smoother and
+  more metallic, damp low patches on rock/floor pick up a slight
+  sheen, wood grain ridges polish, crevices darken with AO. The
+  maps encode relative variation and multiply the per-material
+  metallic/roughness values. Kenney OBJ models keep their baked
+  colors without PBR maps, as before.
+- **Player model removed** at Tucker's request: no visible body,
+  legs, arms or gauntlets in first person (and therefore no
+  player shadow in the sun patch). Weapons and flight effects are
+  camera-relative and unchanged. The old construction code is kept
+  dormant in `PlayerBody.cs` in case he wants it back.
+- **Fully automatic updater:** on the title screen a newer version
+  now downloads and installs itself — no UPDATE click. Progress
+  shows in the status line; when it finishes, stop Play and press
+  Play again. Offline or failed checks never block START, installs
+  never happen mid-gameplay, START waits only during the actual
+  install, and failures fall back to the manual UPDATE button.
+  Cache lag (the v0.1.5 "up to date" incident) is fought with a
+  GUID cache-bust, no-cache headers, and one silent re-check
+  ~25 s after an "up to date" answer. Standalone builds still open
+  the download page instead of self-patching.
+
+## v0.1.5
 
 ## v0.1.5
 

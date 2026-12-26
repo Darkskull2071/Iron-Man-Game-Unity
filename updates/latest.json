@@ -1,1 +1,1 @@
-{"notes":"Soft directional shadows: sun-patch, pillar, tree and suit shadows get soft PCF edges, tuned per F2 quality tier.","url":"https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip","version":"0.1.5"}
+{"version": "0.1.6", "url": "https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip", "notes": "Full PBR maps (metallic/smoothness + AO), player model removed, and updates now install fully automatically on the title screen."}

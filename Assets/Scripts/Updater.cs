@@ -10,19 +10,29 @@ using UnityEngine.UI;
 namespace IronManGame
 {
     /// <summary>
-    /// In-game auto-updater (v0.1.2), same idea as the Godot version:
-    /// the title screen checks updates/latest.json in the GitHub repo
-    /// on launch (cache-busted, never blocks the menu), and if a newer
-    /// version exists it offers an UPDATE button. One click downloads
-    /// the repo zip, backs up every file it is about to overwrite to
-    /// update-backup/, and installs over the project folder. Files are
-    /// only ever overwritten, never deleted — so the local
-    /// colormap.png (absent from the GitHub zip, which carries the
-    /// base64 copy instead) survives every update.
+    /// In-game auto-updater. v0.1.2: title screen checks
+    /// updates/latest.json in the GitHub repo on launch, UPDATE
+    /// button installs. v0.1.6: FULLY AUTOMATIC — if a newer
+    /// version is found on the title screen it downloads and
+    /// installs itself with no clicks (Tucker's long-standing
+    /// request), showing progress in the status line. Safeguards:
+    /// offline/failed checks never block START (play the old
+    /// version), auto-install only happens on the title screen
+    /// (never mid-gameplay — if he starts before the check lands,
+    /// it waits for the next title visit), START is blocked only
+    /// during the actual download/install, and any failure falls
+    /// back to the manual UPDATE button for retry. Cache lag (the
+    /// v0.1.5 "up to date" incident) is fought with a GUID
+    /// cache-bust, no-cache headers, and one silent re-check
+    /// ~25 s after an "up to date" answer.
     ///
-    /// Editor only for the actual install: a standalone build can't
-    /// reliably overwrite itself while running, so there the UPDATE
-    /// button just opens the download page in the browser.
+    /// Install backs up every overwritten file to update-backup/
+    /// and only ever overwrites, never deletes — so the local
+    /// colormap.png (absent from the GitHub zip, which carries the
+    /// base64 copy instead) survives every update. Editor only for
+    /// the actual install: a standalone build can't reliably
+    /// overwrite itself while running, so there UPDATE just opens
+    /// the download page in the browser.
     /// </summary>
     public partial class IronManGame
     {
@@ -45,6 +55,9 @@ namespace IronManGame
         private GameObject _laterButton;
         private UpdateManifest _pendingUpdate;
         private bool _updateBusy;
+        private bool _installing;      // download/install in flight
+        private bool _updateInstalled; // installed this session
+        private bool _recheckDone;     // one silent re-check only
 
         private void SetUpdateStatus(string text)
         {
@@ -74,10 +87,17 @@ namespace IronManGame
             if (_updateBusy) yield break;
             _updateBusy = true;
             SetUpdateStatus("Checking for updates...");
+            // Strong cache-bust (v0.1.6): millisecond timestamp +
+            // GUID, plus no-cache headers. GitHub raw sits behind a
+            // CDN with max-age=300; the old seconds-only bust could
+            // still land on a stale edge copy (v0.1.5 incident).
             string url = UpdateManifestUrl + "?t=" +
-                DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() +
+                "&r=" + Guid.NewGuid().ToString("N");
             using (var req = UnityWebRequest.Get(url))
             {
+                req.SetRequestHeader("Cache-Control", "no-cache");
+                req.SetRequestHeader("Pragma", "no-cache");
                 req.timeout = 6;
                 yield return req.SendWebRequest();
                 if (req.result != UnityWebRequest.Result.Success)
@@ -110,18 +130,67 @@ namespace IronManGame
                     _pendingUpdate = manifest;
                     string notes = string.IsNullOrEmpty(manifest.notes)
                         ? "" : " — " + manifest.notes;
-                    SetUpdateStatus("Update v" + manifest.version +
-                        " available!" + notes);
-                    ShowUpdateButtons(true);
+                    if (_updateInstalled)
+                    {
+                        // Already installed this session; the running
+                        // code still reports the old Version const.
+                        // Don't reinstall in a loop.
+                        ShowUpdateButtons(false);
+                        SetUpdateStatus("Update v" + manifest.version +
+                            " installed! Stop Play, then press Play again.");
+                    }
+                    else if (!Application.isEditor)
+                    {
+                        // Standalone: no self-patch; offer the page.
+                        SetUpdateStatus("Update v" + manifest.version +
+                            " available!" + notes);
+                        ShowUpdateButtons(true);
+                    }
+                    else if (_state != State.Title)
+                    {
+                        // He started playing before the check landed.
+                        // Never overwrite files mid-gameplay; the
+                        // next title visit (scene reload) auto-runs.
+                        SetUpdateStatus("Update v" + manifest.version +
+                            " ready — it will install itself next " +
+                            "time you're on the title screen.");
+                        ShowUpdateButtons(false);
+                    }
+                    else
+                    {
+                        // Fully automatic (v0.1.6): no click needed.
+                        SetUpdateStatus("Updating to v" +
+                            manifest.version + " automatically..." + notes);
+                        ShowUpdateButtons(false);
+                        _updateBusy = false;
+                        StartCoroutine(DownloadAndInstall(manifest));
+                        yield break;
+                    }
                 }
                 else
                 {
                     _pendingUpdate = null;
                     ShowUpdateButtons(false);
                     SetUpdateStatus("Up to date (v" + Version + ")");
+                    // One silent re-check ~25 s later (v0.1.6): if
+                    // that answer came from a stale CDN edge, the
+                    // fresh manifest should have propagated by then.
+                    if (!manual && !_recheckDone && !_updateInstalled)
+                    {
+                        _recheckDone = true;
+                        StartCoroutine(RecheckLater());
+                    }
                 }
             }
             _updateBusy = false;
+        }
+
+        private IEnumerator RecheckLater()
+        {
+            yield return new WaitForSecondsRealtime(25f);
+            if (_state == State.Title && !_updateBusy && !_installing
+                && !_updateInstalled)
+                StartCoroutine(CheckForUpdates(manual: false));
         }
 
         // Numeric compare so 0.1.10 > 0.1.9. Returns >0 if a is newer.
@@ -156,6 +225,7 @@ namespace IronManGame
         private IEnumerator DownloadAndInstall(UpdateManifest manifest)
         {
             _updateBusy = true;
+            _installing = true;
             ShowUpdateButtons(false);
             byte[] zip = null;
             using (var req = UnityWebRequest.Get(manifest.url))
@@ -171,18 +241,20 @@ namespace IronManGame
                 }
                 if (req.result != UnityWebRequest.Result.Success)
                 {
-                    SetUpdateStatus("Download failed — try UPDATE again.");
+                    SetUpdateStatus("Download failed — press UPDATE to retry.");
                     ShowUpdateButtons(true);
                     _updateBusy = false;
+                    _installing = false;
                     yield break;
                 }
                 zip = req.downloadHandler.data;
             }
             if (zip == null || zip.Length == 0 || zip.Length > MaxZipBytes)
             {
-                SetUpdateStatus("Download looks wrong — update cancelled.");
+                SetUpdateStatus("Download looks wrong — press UPDATE to retry.");
                 ShowUpdateButtons(true);
                 _updateBusy = false;
+                _installing = false;
                 yield break;
             }
             SetUpdateStatus("Installing update v" + manifest.version + "...");
@@ -191,6 +263,7 @@ namespace IronManGame
             {
                 int count = InstallZip(zip);
                 _pendingUpdate = null;
+                _updateInstalled = true;
                 SetUpdateStatus("Update v" + manifest.version + " installed (" +
                     count + " files)! Stop Play, then press Play again.");
 #if UNITY_EDITOR
@@ -201,10 +274,11 @@ namespace IronManGame
             {
                 Debug.LogError("Update install failed: " + e);
                 SetUpdateStatus("Install failed — old files backed up in " +
-                    "update-backup/. See Console.");
+                    "update-backup/. Press UPDATE to retry.");
                 ShowUpdateButtons(true);
             }
             _updateBusy = false;
+            _installing = false;
         }
 
         // ------------------------------------------------------ zip install

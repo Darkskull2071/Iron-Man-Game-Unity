@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.5) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.6) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.5";
+        public const string Version = "0.1.6";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -625,7 +625,7 @@ namespace IronManGame
                     { "Torso", "ArmL", "ArmR", "PauldronL", "PauldronR",
                       "ChestPlate", "Abs0", "Abs1", "Abs2" })
                     ShowSuitFramePart(part);
-                ShowHint("Plating and gauntlets built. Next: collect 2 fuel canisters (red drums).", 5f);
+                ShowHint("Plating built. Next: collect 2 fuel canisters (red drums).", 5f);
                 _stage = 4;
             }
             else if (_stage == 4)
@@ -1030,6 +1030,14 @@ namespace IronManGame
 
         private void OnStart()
         {
+            // v0.1.6: don't start mid-install — the updater is
+            // overwriting project files; starting now could play a
+            // half-updated mix. The check phase doesn't block.
+            if (_installing)
+            {
+                SetUpdateStatus("Updating — one moment, sir...");
+                return;
+            }
             _yaw = 180f;
             _pitch = 0f;
             ApplyLook();
