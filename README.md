@@ -25,6 +25,34 @@ ParticleSystem fire stays on — it's only switched off once the
 GPU sim is confirmed running. This is also the big test of the
 automatic updater: launch, and v0.1.9 should install itself.
 
+**Atmospheric scattering, real sun, volumetric clouds,
+day/night cycle.** The sky is now a custom shader
+(`Assets/Resources/Shaders/SkyAtmosphere.shader`): simplified
+analytic Rayleigh + Mie scattering (phase functions and
+optical-depth extinction), a real limb-darkened sun disc that
+blooms, a moon disc, and hash stars at night. The old emissive
+sky plug over the roof crack is renderer-disabled (collider
+kept), so looking up through the rock shows the actual sky —
+and the sun itself when it lines up. Clouds are a raymarched
+volumetric slab in the same shader: FBM value-noise density,
+height shading, silver lining toward the sun, drifting with
+time, tinted white by day, orange at sunset, dark at night;
+they occlude the sun and stars. F2 tiers set the march cost
+(Low 8 steps/2 octaves, Medium 16/3, High 20/3). One clock in
+`Assets/Scripts/DayNight.cs` drives everything: a full day is
+10 minutes of gameplay, starting at 10:00 every launch so the
+title screen keeps its established look (the clock pauses on
+menus). The sun light becomes moonlight at night with shadows
+throughout; ambient and fog follow the sky palette with a blue
+night floor so nothing goes pitch black — sconces and forge
+carry the cave after dark. The crepuscular shaft and sun spot
+fade with sun elevation, warm at sunset, gone at night, back
+in the morning. The sun path is stylised (fixed azimuth, the
+one the shaft was authored for) so the fake shaft and the real
+sun patch through the crack never drift apart. If the sky
+shader fails to load, Unity's procedural sky is used and the
+cycle still rotates the light.
+
 ## v0.1.8
 
 **Procedural cave geometry.** The visible cave is now generated

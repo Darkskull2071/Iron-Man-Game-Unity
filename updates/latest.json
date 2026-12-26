@@ -1,1 +1,1 @@
-{"notes": "Brighter cave + GPU particle forge fire (compute-shader flames and embers, CPU fire kept as fallback).", "url": "https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip", "version": "0.1.9"}
+{"notes": "Brighter cave, GPU particle forge fire, atmospheric scattering with a real sun, volumetric clouds, and a day/night cycle (10-minute day, starts 10:00).", "url": "https://github.com/Darkskull2071/Iron-Man-Game-Unity/archive/refs/heads/main.zip", "version": "0.1.9"}

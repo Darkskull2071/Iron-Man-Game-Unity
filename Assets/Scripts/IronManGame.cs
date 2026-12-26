@@ -167,6 +167,7 @@ namespace IronManGame
             BuildRingsAndBeacon();
             BuildUi();
             ApplyQuality();
+            UpdateDayNight(0f); // title screen at 10:00 sharp
             EquipSuit(0, silent: true);
             SetState(State.Title);
             StartCoroutine(CheckForUpdates(manual: false));
@@ -400,6 +401,9 @@ namespace IronManGame
 
         private void UpdateAmbientFx(float dt)
         {
+            // Day/night clock (v0.1.9): dt is 0 outside Playing,
+            // so the cycle pauses on menus/title.
+            UpdateDayNight(dt);
             if (_forgeLight != null)
                 _forgeLight.intensity = 2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
                     + Mathf.Sin(Time.time * 23f + 1.3f) * 0.12f
@@ -1183,6 +1187,18 @@ namespace IronManGame
             // particles by tier; no-op on the CPU fallback.
             if (_gpuFire != null)
                 _gpuFire.SetQuality(_qualityLevel);
+            // Volumetric clouds (v0.1.9): raymarch steps/octaves
+            // by tier; the day/night cycle itself runs on all.
+            if (_skyMat != null)
+            {
+                _skyMat.SetFloat("_CloudSteps",
+                    _qualityLevel == 0 ? 8f
+                    : _qualityLevel == 2 ? 20f : 16f);
+                _skyMat.SetFloat("_CloudOctaves",
+                    _qualityLevel == 0 ? 2f : 3f);
+                _skyMat.SetFloat("_CloudCoverage",
+                    _qualityLevel == 0 ? 0.55f : 0.5f);
+            }
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;

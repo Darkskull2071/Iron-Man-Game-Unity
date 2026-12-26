@@ -680,12 +680,34 @@ namespace IronManGame
             // Sky + ambient fill. The ambient is what keeps the cave
             // readable (the Godot v0.1.8 lesson: sun shadows alone
             // make a pitch-black cave).
-            var skyMat = new Material(Shader.Find("Skybox/Procedural"));
-            skyMat.SetColor("_SkyTint", new Color(0.35f, 0.55f, 0.85f));
-            skyMat.SetColor("_GroundColor", new Color(0.32f, 0.30f, 0.26f));
-            skyMat.SetFloat("_AtmosphereThickness", 0.9f);
-            skyMat.SetFloat("_Exposure", 1.05f);
-            RenderSettings.skybox = skyMat;
+            // v0.1.9: custom atmospheric-scattering sky (Rayleigh/
+            // Mie, real sun disc, volumetric clouds, stars),
+            // driven by the day/night clock in DayNight.cs.
+            // Falls back to Unity's procedural sky if the shader
+            // fails to load; the cycle still rotates the light.
+            Shader skyShader = Resources.Load<Shader>(
+                "Shaders/SkyAtmosphere");
+            if (skyShader != null && skyShader.isSupported)
+            {
+                _skyMat = new Material(skyShader);
+                _skyMat.SetFloat("_CloudCoverage", 0.5f);
+                _skyMat.SetFloat("_CloudSteps", 16f);
+                _skyMat.SetFloat("_CloudOctaves", 3f);
+                RenderSettings.skybox = _skyMat;
+            }
+            else
+            {
+                _skyMat = null;
+                var skyMat = new Material(
+                    Shader.Find("Skybox/Procedural"));
+                skyMat.SetColor("_SkyTint",
+                    new Color(0.35f, 0.55f, 0.85f));
+                skyMat.SetColor("_GroundColor",
+                    new Color(0.32f, 0.30f, 0.26f));
+                skyMat.SetFloat("_AtmosphereThickness", 0.9f);
+                skyMat.SetFloat("_Exposure", 1.05f);
+                RenderSettings.skybox = skyMat;
+            }
             RenderSettings.ambientMode = AmbientMode.Trilight;
             // v0.1.9 brightness lift (with PostFX exposure
             // 1.10 -> 1.25): ambient colours up ~15% and
@@ -907,6 +929,10 @@ namespace IronManGame
             // overlay draws last regardless). No collider is ever
             // added, so raycasts/interaction are unaffected.
             mat.renderQueue = 3050;
+            // Registered for the day/night cycle (v0.1.9): shaft
+            // intensity/colour follow sun elevation.
+            _shaftMats.Add(mat);
+            _shaftBaseIntensity.Add(intensity);
             return mat;
         }
 
@@ -940,10 +966,14 @@ namespace IronManGame
             Box(w, new Vector3(9.3f, 7.2f, 0f), new Vector3(12.4f, 1f, 27f), rockDark, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(1.3f, 7.2f, -5.45f), new Vector3(3.6f, 1f, 16.1f), rockDark, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(1.3f, 7.2f, 9.55f), new Vector3(3.6f, 1f, 7.9f), rockDark, true).GetComponent<Renderer>().enabled = false;
-            // Sky plug: collides (no Mark I burst escape), casts no shadow.
+            // Sky plug: collides (no Mark I burst escape), casts
+            // no shadow. v0.1.9: renderer disabled so looking up
+            // through the crack shows the real scattering sky,
+            // sun disc and clouds instead of an emissive slab.
             GameObject plug = Box(w, new Vector3(1.3f, 8.15f, 4.1f),
                 new Vector3(4.4f, 0.5f, 3.8f),
                 Mat(new Color(0.78f, 0.87f, 1f), 1f, 0f, 1.7f), true);
+            plug.GetComponent<Renderer>().enabled = false;
             plug.GetComponent<Renderer>().shadowCastingMode = ShadowCastingMode.Off;
             // Rim rocks dapple the sun patch edge.
             for (int i = 0; i < 18; i++)
@@ -979,6 +1009,7 @@ namespace IronManGame
             spot.range = 15f;
             spot.spotAngle = 42f;
             spot.shadows = LightShadows.None;
+            _sunSpot = spot; // day/night fades it with the shaft
             // Crepuscular rays through the crack (v0.1.6) + the
             // dust motes drifting inside them.
             BuildLightShaft(w);
