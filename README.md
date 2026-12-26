@@ -1,4 +1,4 @@
-# Iron Man Game — Unity Port v0.1.1
+# Iron Man Game — Unity Port v0.1.2
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
 Spawn in a cave, build the Mark I from scrap, burn through the steel
@@ -7,6 +7,22 @@ outside workshop and fly the rings to the beacon.
 
 No Marvel assets, logos or dialogue. Models are Kenney CC0
 (www.kenney.nl) — license files in `Assets/Models/`.
+
+## v0.1.2
+
+**Auto-updater.** The title screen checks
+`updates/latest.json` in this repo on launch (and via the new
+**CHECK FOR UPDATES** button). If a newer version exists, an
+**UPDATE** button appears: one click downloads the repo zip, backs
+up every file it overwrites into `update-backup/`, and installs
+over the project — files are only overwritten, never deleted, so
+your local `colormap.png` survives. Then stop Play and press Play
+again. In a standalone build the button opens the download page
+instead (a running build can't patch itself).
+
+Bootstrap note: v0.1.1 has no updater, so install v0.1.2 manually
+once (zip or drop in the changed scripts). From v0.1.2 onward,
+updates arrive in-game.
 
 ## v0.1.1
 
@@ -102,10 +118,11 @@ A flies — both always work.
 
 ## Known limits / differences from the Godot version
 
-- **No in-game auto-updater.** Unity builds can't self-patch like the
-  Godot project did; updates arrive as a new zip for now. The Godot
-  version lives in the separate Iron-man-game repo (its updater
-  pulls from there); this repo is the Unity port.
+- **Auto-updater works in the editor** (v0.1.2+): it installs over
+  the project folder, like the Godot version did. A standalone
+  build can't overwrite itself while running, so there the UPDATE
+  button opens the download page. The Godot version lives in the
+  separate Iron-man-game repo; this repo is the Unity port.
 - No volumetric fog / bloom / SSAO (those were Godot Forward+
   features). The sun beam uses dust particles + a spot pool instead.
 - This port was written and statically verified without a Unity
@@ -123,6 +140,7 @@ Assets/
     WorldBuilder.cs          cave / tunnel / valley / workshop (code-built)
     PlayerBody.cs            first-person body + gauntlets
     UiBuilder.cs             menus + Mark II HUD (uGUI, code-built)
+    Updater.cs               title-screen auto-updater (GitHub manifest)
     ObjModelLoader.cs        runtime OBJ loader for Kenney models
     ProceduralAudio.cs       synthesized SFX
   Models/                    Kenney CC0 OBJs + colormap + licenses

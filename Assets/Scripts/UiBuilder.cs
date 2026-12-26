@@ -154,11 +154,21 @@ namespace IronManGame
                 new Vector2(1100f, 100f), bold: true);
             MakeText(t, "Version " + Version, 26, center, new Vector2(0f, 82f),
                 new Vector2(600f, 40f), color: new Color(0.95f, 0.80f, 0.45f));
-            MakeButton(t, "▶  START", new Vector2(0f, -10f), OnStart);
-            MakeButton(t, "CONTROLS", new Vector2(0f, -82f),
+            MakeButton(t, "▶  START", new Vector2(0f, -6f), OnStart);
+            MakeButton(t, "CONTROLS", new Vector2(0f, -74f),
                 () => ShowControls(State.Title));
+            MakeButton(t, "CHECK FOR UPDATES", new Vector2(0f, -142f),
+                OnCheckForUpdates);
+            _updateStatus = MakeText(t, "", 18, center,
+                new Vector2(0f, -192f), new Vector2(1050f, 30f),
+                color: new Color(0.80f, 0.90f, 1f));
+            _updateButton = MakeButton(t, "UPDATE", new Vector2(-112f, -240f),
+                OnUpdateClicked, width: 208f).gameObject;
+            _laterButton = MakeButton(t, "LATER", new Vector2(112f, -240f),
+                OnLaterClicked, width: 208f).gameObject;
+            ShowUpdateButtons(false);
             MakeText(t, "Unity port — fan-made homage, no Marvel assets",
-                16, center, new Vector2(0f, -160f), new Vector2(800f, 28f),
+                16, center, new Vector2(0f, -302f), new Vector2(800f, 28f),
                 color: new Color(0.75f, 0.82f, 0.92f));
 
             // Pause.
