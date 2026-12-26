@@ -1,4 +1,36 @@
-# Iron Man Game — Unity Port v0.1.15
+# Iron Man Game — Unity Port v0.1.16
+
+## v0.1.16
+
+**Linear color space + new tunnel cave base.** Root cause of the
+dark HDRP lighting found in the Console: "HDRP doesn't support
+Gamma mode" — the project had no ProjectSettings.asset and
+defaulted to Gamma. Now ships ProjectSettings.asset with
+`m_ActiveColorSpace: 1` (Linear) plus an editor script that
+forces Linear on load and clears the deprecated Procedural Sky.
+Lighting re-tuned down to sane HDRP values for Linear (fixed
+EV 7.0, point scale 400 cd/unit, spot 6,000 cd, flashlight
+2,500 cd, slate ambient back to scale). Unity will reimport
+assets once after the update; restart the editor if prompted.
+
+**New cave from Tucker's tunnel model** (modular tunnel kit,
+GLB converted to OBJ modules in Assets/Models/tunnel_*.obj;
+credit: tunnel model provided by Tucker). Layout: door straight
+-> crossroads with scrap/fuel side chambers -> hall with
+workbench + reactor dock -> main chamber (spawn) with ONE
+Mark I suit bay, forge alcove and storage alcove. The full
+v0.1.12 cave treatment carried over: PBR stone/floor maps,
+wet-rock smoothness, sconces + hanging lamps, forge fire +
+embers, dust motes, shaft spot + volumetric fog, puddles, dirt
+decals, rubble/scree, cables, crates/props, holo-blue emissive
+accents, reflection probe, slate ambient + bounce fills.
+Static MeshColliders per module; procedural cave kept as
+fallback if the model fails to load. Quest flow unchanged
+(reactor -> Mark I -> escape -> Mark II/III outside -> rings
+-> beacon).
+
+**Roadmap:** a house area later for building/displaying
+Mark II/III (the cave base keeps only the Mark I bay).
 
 ## v0.1.15
 

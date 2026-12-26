@@ -42,7 +42,7 @@ namespace IronManGame
 
         /// <summary>Built-in point intensity -> HDRP candela.</summary>
         public static float PointLightScale =>
-            HdrpActive ? 900f : 1f;
+            HdrpActive ? 400f : 1f; // v0.1.16 Linear retune (was 900 Gamma-compensating)
 
         private const string HdrpAsm =
             "Unity.RenderPipelines.HighDefinition.Runtime";
@@ -108,6 +108,26 @@ namespace IronManGame
                 _hdrpMisses.Add(obj.GetType().Name + "." + name
                     + " (" + e.GetType().Name + ")");
             }
+            return false;
+        }
+
+        /// <summary>Quiet candidate-name set for pipeline
+        /// asset fields (v0.1.16): no miss logging.</summary>
+        private static bool SetMemberAny(object obj, object value,
+            params string[] names)
+        {
+            int missesBefore = _hdrpMisses.Count;
+            foreach (string name in names)
+            {
+                if (SetMember(obj, name, value))
+                {
+                    _hdrpMisses.RemoveRange(missesBefore,
+                        _hdrpMisses.Count - missesBefore);
+                    return true;
+                }
+            }
+            _hdrpMisses.RemoveRange(missesBefore,
+                _hdrpMisses.Count - missesBefore);
             return false;
         }
 
@@ -210,29 +230,29 @@ namespace IronManGame
             {
                 object settings = GetMember(asset, fieldName);
                 if (settings == null) continue;
-                // No ray tracing / path tracing on the Ally.
-                SetMember(settings, "supportRayTracing", false);
-                // Volumetrics + clouds are the point of HDRP here.
-                SetMember(settings, "supportVolumetrics", true);
-                SetMember(settings, "supportVolumetricClouds", true);
-                SetMember(settings, "supportSSAO", true);
-                SetMember(settings, "supportScreenSpaceReflection",
-                    false);
-                SetMember(settings, "supportSubsurfaceScattering",
-                    false);
-                SetMember(settings, "supportDistortion", false);
-                SetMember(settings, "supportTransparentBackface",
-                    false);
-                // MSAA off: TAA in the camera data instead.
-                SetMember(settings, "supportMSAA", false);
-                // Shadow atlas modest for 1080p iGPU.
-                SetMember(settings, "shadowMapResolution", 2048);
-                SetMember(settings, "shadowAtlasResolution", 2048);
-                SetMember(settings, "maxShadowDistance", 90f);
-                // Volumetric fog resolution fraction (Ally).
-                SetMember(settings, "volumetricFogBudget", 0.5f);
-                SetMember(settings, "volumetricFogResolutionRatio",
-                    0.5f);
+                // v0.1.16: HDRP 17 field names via candidates;
+                // misses here are quiet (defaults are sane) so
+                // the Console miss list stays meaningful.
+                SetMemberAny(settings, false, "supportRayTracing");
+                SetMemberAny(settings, true, "supportVolumetrics");
+                SetMemberAny(settings, true,
+                    "supportVolumetricClouds");
+                SetMemberAny(settings, true, "supportSSAO");
+                SetMemberAny(settings, false,
+                    "supportScreenSpaceReflection",
+                    "supportSSR");
+                SetMemberAny(settings, false,
+                    "supportSubsurfaceScattering");
+                SetMemberAny(settings, false, "supportDistortion");
+                SetMemberAny(settings, false,
+                    "supportTransparentBackface");
+                SetMemberAny(settings, false, "supportMSAA",
+                    "supportMultisampleAntiAliasing");
+                SetMemberAny(settings, 2048, "shadowMapResolution",
+                    "shadowAtlasResolution");
+                SetMemberAny(settings, 90f, "maxShadowDistance");
+                SetMemberAny(settings, 0.5f, "volumetricFogBudget",
+                    "volumetricFogResolutionRatio");
                 SetMember(asset, fieldName, settings);
             }
         }
@@ -288,7 +308,7 @@ namespace IronManGame
                 // dark in Tucker's v0.1.14 shot; overshoot and
                 // let ACES roll off.
                 SetParamAny(env,
-                    new Color(0.90f, 1.26f, 1.86f),
+                    new Color(0.30f, 0.42f, 0.62f) // v0.1.16 Linear: back to slate scale,
                     "staticAmbientColor", "ambientColor",
                     "staticLightingSkyAmbientColor");
                 object sky = AddOverride(profile,
@@ -331,13 +351,13 @@ namespace IronManGame
                 // Fixed 0, Automatic 1, AutomaticHistogram 2.
                 SetParamAny(exposure, 0, "mode",
                     "exposureMode");
-                SetParamAny(exposure, 4.25f, "fixedExposure",
+                SetParamAny(exposure, 7.0f, "fixedExposure", // v0.1.16 Linear EV
                     "fixedExposureValue");
                 SetParamAny(exposure, 2.5f, "limitMin",
                     "minExposure", "exposureLimitMin");
                 SetParamAny(exposure, 11f, "limitMax",
                     "maxExposure", "exposureLimitMax");
-                SetParamAny(exposure, 0.5f, "compensation",
+                SetParamAny(exposure, 0f, "compensation",
                     "exposureCompensation");
 
                 object tonemap = AddOverride(profile,
@@ -360,7 +380,7 @@ namespace IronManGame
 
                 object color = AddOverride(profile,
                     hd + "ColorAdjustments");
-                SetParamAny(color, 0.5f, "postExposure");
+                SetParamAny(color, 0.15f, "postExposure");
                 SetParamAny(color, -4f, "contrast");
                 SetParamAny(color, 2f, "saturation");
 
@@ -371,10 +391,10 @@ namespace IronManGame
 
                 object indirect = AddOverride(profile,
                     hd + "IndirectLightingController");
-                SetParamAny(indirect, 2.5f,
+                SetParamAny(indirect, 1.8f,
                     "indirectDiffuseLightingMultiplier",
                     "indirectDiffuseMultiplier");
-                SetParamAny(indirect, 2.0f,
+                SetParamAny(indirect, 1.4f,
                     "reflectionLightingMultiplier",
                     "reflectionMultiplier");
                 Debug.Log("HDRP volume applied (" + _hdrpHits.Count
@@ -498,8 +518,8 @@ namespace IronManGame
                     "UnityEngine.Rendering.HighDefinition."
                     + "LocalVolumetricFog", HdrpAsm);
                 if (fogType == null) return;
-                var top = new Vector3(1.3f, 7.15f, 4.1f);
-                var bottom = new Vector3(4.74f, 0.05f, -1.39f);
+                var top = new Vector3(0.8f, 3.5f, 4.6f);
+                var bottom = new Vector3(1.7f, 0.05f, 3.85f);
                 var go = new GameObject("ShaftVolumetricFog");
                 go.transform.SetParent(w, false);
                 go.transform.position = (top + bottom) * 0.5f;
@@ -512,7 +532,7 @@ namespace IronManGame
                 if (parameters != null)
                 {
                     SetMember(parameters, "size",
-                        new Vector3(4.6f, 8.2f, 4.2f));
+                        new Vector3(2.6f, 3.8f, 2.4f));
                     SetMember(parameters, "albedo",
                         new Color(1f, 0.95f, 0.86f));
                     SetMember(parameters, "meanFreePath", 7f);
@@ -523,7 +543,7 @@ namespace IronManGame
                 else
                 {
                     SetMember(fog, "size",
-                        new Vector3(4.6f, 8.2f, 4.2f));
+                        new Vector3(2.6f, 3.8f, 2.4f));
                     SetMember(fog, "meanFreePath", 7f);
                 }
             }
@@ -567,6 +587,9 @@ namespace IronManGame
                     foreach (Component c in
                         go.GetComponents<Component>())
                         if (c == null) names.Add(go.name);
+                    // v0.1.16: note only — destroying the
+                    // GameObject would take real components
+                    // with it; names identify the source.
                 }
                 if (names.Count > 0)
                     Debug.LogWarning("Missing-script components on: "

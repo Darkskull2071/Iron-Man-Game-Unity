@@ -203,7 +203,7 @@ namespace IronManGame
             if (_sunSpot != null)
             {
                 _sunSpot.color = shaftColor;
-                _sunSpot.intensity = (HdrpActive ? 20000f : 1.35f)
+                _sunSpot.intensity = (HdrpActive ? 6000f : 1.35f)
                     * shaftFactor;
             }
             // Real god rays (v0.1.11): PostFX radial-blurs the

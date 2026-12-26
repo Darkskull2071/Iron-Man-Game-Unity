@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.15) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.16) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.15";
+        public const string Version = "0.1.16";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -36,7 +36,7 @@ namespace IronManGame
         private float _energy = 100f;
         private float _elapsed;
         private float _lastDamageTime = -99f;
-        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 9f);
+        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 7.6f); // v0.1.16 base chamber spawn
         private float _bobTime;
         private float _stepTimer;
         private float _shake;
@@ -75,7 +75,7 @@ namespace IronManGame
         };
         private int _ringsDone;
         private bool _escaped;
-        private static readonly Vector3 CaveBenchPos = new Vector3(-6.5f, 1f, -9.4f);
+        private static readonly Vector3 CaveBenchPos = new Vector3(-2.2f, 1f, 0.5f); // v0.1.16 base hall west wall
         private static readonly Vector3 ShopBenchPos = new Vector3(16f, 1f, -55f);
 
         // ------------------------------------------------------------ world
@@ -457,7 +457,7 @@ namespace IronManGame
                 _doorDropT += Time.deltaTime / 0.9f;
                 float t = Mathf.Clamp01(_doorDropT);
                 Vector3 dp = _door.transform.position;
-                dp.y = Mathf.Lerp(2.15f, -2.4f, t);
+                dp.y = Mathf.Lerp(1.8f, -2.4f, t);
                 _door.transform.position = dp;
                 _door.transform.rotation = Quaternion.Euler(28f * t, 0f, 0f);
                 if (t >= 1f) _doorDropT = -1f;
@@ -506,7 +506,7 @@ namespace IronManGame
                     _audio.Play("drip", Random.Range(0.85f, 1.2f), -5f);
                 }
                 if (Vector3.Distance(_player.transform.position,
-                        new Vector3(12.4f, 1.6f, -6.5f)) < 14f)
+                        new Vector3(6.2f, 1.6f, 5.93f)) < 14f)
                 {
                     _crackleTimer -= dt;
                     if (_crackleTimer <= 0f)
@@ -562,7 +562,7 @@ namespace IronManGame
         {
             string bench = NearestBench();
             string text = "";
-            if (bench == "cave") text = "[E]  Cave workbench - build";
+            if (bench == "cave") text = "[E]  Base workbench - build";
             else if (bench == "shop") text = "[E]  Workshop bench - build   •   [Q] cycle suit";
             else if (_stage == 6 && !_doorOpen && _player.transform.position.z > -16f)
                 text = "Hold LEFT MOUSE - burn through the cave door";
@@ -639,7 +639,7 @@ namespace IronManGame
                 _audio.Play("build");
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
                 ShowSuitFramePart("ReactorRing");
-                ShowHint("Mini reactor built. Next: collect 4 scrap plates.", 5f);
+                ShowHint("Mini reactor built and docked. Next: collect 4 scrap plates from the side tunnels.", 5f);
                 _stage = 2;
             }
             else if (_stage == 2)
@@ -676,7 +676,7 @@ namespace IronManGame
                 if (_suitFrame != null) _suitFrame.SetActive(false);
                 ShowHint("Mark I equipped. Hold LEFT MOUSE to burn the door; hold SPACE for a rocket burst.", 6f);
             }
-            else if (_stage >= 6) BenchHint("Mark I is built. Burn through the cave door.");
+            else if (_stage >= 6) BenchHint("Mark I is built. Burn through the base door, north past the crossroads.");
             else BenchHint("Keep gathering parts for the suit.");
         }
 
@@ -835,7 +835,7 @@ namespace IronManGame
             Vector3 dir = AimDir();
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 2.1f, -13.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 1.8f, -13.5f) - origin;
                 if (toDoor.magnitude < 11f
                     && Vector3.Dot(dir, toDoor.normalized) > 0.86f)
                 {
@@ -903,7 +903,7 @@ namespace IronManGame
             float damage = 90f * charge + 30f;
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 2.1f, -13.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 1.8f, -13.5f) - origin;
                 if (Vector3.Dot(dir, toDoor.normalized) > 0.92f)
                     DamageDoor(damage);
             }
