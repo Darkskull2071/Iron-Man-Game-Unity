@@ -565,6 +565,14 @@ namespace IronManGame
         {
             if (_objectiveLabel == null) return;
             string text;
+            if (!InteriorPropsEnabled)
+            {
+                // Empty cave (v0.1.20+): no pickups exist, so
+                // quest text would soft-lock the player.
+                _objectiveLabel.text =
+                    "OBJECTIVE: Empty cave - workbench + tunnel to the outside pad";
+                return;
+            }
             switch (_stage)
             {
                 case 0:

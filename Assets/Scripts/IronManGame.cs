@@ -17,8 +17,12 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.20";
+        public const string Version = "0.1.21";
 
+        // v0.1.21 (Tucker: "tunnel isnt fixed make a tunnel
+        // in blender"): tunnel rebuilt in Blender as an
+        // explicit arched tube (4.0 x 3.8 m bore, flat floor,
+        // framed mouths, no displacement/stalactites in bore).
         // v0.1.20 (Tucker: "remove everything, empty cave,
         // except the bench"): interior props/pickups/turrets
         // do not spawn. Systems stay in code for re-adding;
@@ -669,7 +673,9 @@ namespace IronManGame
             {
                 if (!Has("cell", 3))
                 {
-                    BenchHint("Need 3 power cells (cyan glow). You have " + _inv["cell"] + ".");
+                    BenchHint(InteriorPropsEnabled
+                        ? "Need 3 power cells (cyan glow). You have " + _inv["cell"] + "."
+                        : "Empty cave - no power cells to collect.");
                     return;
                 }
                 Spend("cell", 3);
@@ -1163,7 +1169,9 @@ namespace IronManGame
                 ApplyLook();
                 SetFadeBlack(0f);
                 SetIntroText("");
-                ShowHint("Collect 3 power cells, then use the cave workbench [E].", 5f);
+                ShowHint(InteriorPropsEnabled
+                    ? "Collect 3 power cells, then use the cave workbench [E]."
+                    : "Empty cave: bench in the corner, tunnel out to the pad.", 5f);
                 UpdateObjective();
             }
         }

@@ -1,4 +1,25 @@
-# Iron Man Game — Unity Port v0.1.20
+# Iron Man Game — Unity Port v0.1.21
+
+## v0.1.21 — tunnel rebuilt in Blender
+
+- Tucker: "tunnel isnt fixed make a tunnel in blender". The old
+  tunnel was the big-cave tunnel grids non-uniformly scaled
+  down (~3.2 m wide, ~3.4 m tall) with sculpt displacement in
+  the bore, 26 stalactites hanging into it, arch rocks
+  intruding at both mouths, exterior walls starting narrower
+  than the bore, hanging lamps + sconce arms in the walkway,
+  and invisible bounds (2.8 m mouth) narrower than the mesh.
+- New tunnel is explicit Blender geometry authored in final
+  metres (`Tools/blender_cave.py`): arched tube 4.0 m wide x
+  3.8 m tall (vertical walls to 1.9 m, elliptical arch), flat
+  floor strip, flared mouths with cut-rock jamb/lintel frames,
+  zero sculpt displacement in the bore, no stalactites/rocks
+  inside, exterior rock cheeks flaring to the daylight pad.
+- Invisible safety bounds widened to sit just outside the bore
+  (mouth 4.1 x 3.85, tunnel sides x +-2.05, ceiling 3.85);
+  the tube MeshCollider is the real collision. Lamps moved to
+  the tunnel walls; warning lamp lifted above the lintel.
+- Chamber unchanged: 10x10 m, empty except the bench.
 
 ## v0.1.20 — empty cave, except the bench
 

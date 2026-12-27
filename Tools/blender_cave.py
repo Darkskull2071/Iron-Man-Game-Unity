@@ -1,8 +1,11 @@
-# Iron Man Game cave sculpt (Blender headless, v0.1.16).
-# Builds ONE cave model matching the v0.1.15 layout/anchors exactly:
-# chamber x -22..22, z -19..19, vault ~15.5 m, skylight
-# x -4..1.5 / z 6..11, tunnel z -19..-48 (10 wide, 9 tall),
-# pad z=-44.5, spawn (0,0.1,15), bench (-11,-13).
+# Iron Man Game cave sculpt (Blender headless, v0.1.21).
+# Chamber authored in the old 44x38 layout and non-uniformly
+# scaled to 10x10 m (SX/SZ/SY below). The TUNNEL (v0.1.21,
+# Tucker: "tunnel isnt fixed make a tunnel in blender") is
+# authored directly in final metres: an explicit arched tube
+# 4.0 m wide x 3.8 m tall, z -4.55..-12.9, flat floor strip,
+# flared mouths with rock frame jambs/lintels, zero sculpt
+# displacement in the bore, opening to the outside pad ledge.
 # Coordinates are authored in Unity space (x, y-up, z) and converted
 # to Blender space (x, -z, y); OBJ export forward -Z / up Y then
 # returns exact Unity coordinates, 1 unit = 1 m, no rotation hack.
@@ -76,7 +79,7 @@ def wall_disp(u, y, seed, half):
 
 pieces = []
 
-def make_piece(name, verts_u, faces, uvs, mat_name, weights):
+def make_piece(name, verts_u, faces, uvs, mat_name, weights, face_mats=None):
     """verts_u/faces/uvs in Unity space; weights = sculpt weight/vert."""
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata([B(v) for v in verts_u], [], faces)
@@ -85,6 +88,14 @@ def make_piece(name, verts_u, faces, uvs, mat_name, weights):
     for loop in mesh.loops:
         uv_layer.data[loop.index].uv = uvs[loop.vertex_index]
     mesh.materials.append(MATS[mat_name])
+    if face_mats:
+        slot = {mat_name: 0}
+        for mname in face_mats:
+            if mname not in slot:
+                slot[mname] = len(mesh.materials)
+                mesh.materials.append(MATS[mname])
+        for poly, mname in zip(mesh.polygons, face_mats):
+            poly.material_index = slot[mname]
     ob = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(ob)
     vg = ob.vertex_groups.new(name="sculpt")
@@ -124,7 +135,7 @@ grid("WallNorth", 64, 14,
      lambda u, v: (L(-22, 22, u), v * ceiling_y(L(-22, 22, u), -19),
                    -19 + wall_disp(L(-22, 22, u), v * ceiling_y(L(-22, 22, u), -19), 23.7, 22)),
      wall_uv,
-     lambda u, v: abs(L(-22, 22, u)) < 6.0 and v * ceiling_y(L(-22, 22, u), -19) < 9.4,
+     lambda u, v: abs(L(-22, 22, u)) < 9.2 and v * ceiling_y(L(-22, 22, u), -19) < 12.9,
      False, "rock")
 grid("WallWest", 52, 14,
      lambda u, v: (-22 + wall_disp(L(-19, 19, u), v * ceiling_y(-22, L(-19, 19, u)), 37.1, 19),
@@ -143,7 +154,7 @@ for nm, seg, pos, uvf, skip, flip in [
     ("WetNorth", 64, lambda u, v: (L(-22, 22, u), v * 2.4,
         -19 + wall_disp(L(-22, 22, u), v * 2.4, 23.7, 22) + 0.06),
      lambda u, v: (u * 44 / 12, v * 2.4 / 12),
-     lambda u, v: abs(L(-22, 22, u)) < 6.0, False),
+     lambda u, v: abs(L(-22, 22, u)) < 9.2, False),
     ("WetWest", 52, lambda u, v: (-22 + wall_disp(L(-19, 19, u), v * 2.4, 37.1, 19) + 0.06,
         v * 2.4, L(-19, 19, u)),
      lambda u, v: (u * 38 / 12, v * 2.4 / 12), None, True),
@@ -169,47 +180,143 @@ grid("Floor", 40, 32,
      lambda u, v: (L(-22, 22, u), floor_y(L(-22, 22, u), L(-19, 19, v)), L(-19, 19, v)),
      lambda u, v: (u * 44 / 12, v * 38 / 12), None, True, "floor", weight=0.12)
 
-# --- tunnel z -19..-48 ---
-tun_uv = lambda u, v: (u * 29 / 12, v * 9 / 12)
-grid("TunnelWest", 40, 10,
-     lambda u, v: (-7 + wall_disp(L(-19, -48, u), v * 10.5, 41.1, 29) * 0.8, v * 10.5, L(-19, -48, u)),
-     tun_uv, None, True, "rock")
-grid("TunnelEast", 40, 10,
-     lambda u, v: (7 - wall_disp(L(-19, -48, u), v * 10.5, 57.9, 29) * 0.8, v * 10.5, L(-19, -48, u)),
-     tun_uv, None, False, "rock")
-grid("TunnelWetWest", 40, 3,
-     lambda u, v: (-7 + wall_disp(L(-19, -48, u), v * 2.2, 41.1, 29) * 0.8 + 0.06, v * 2.2, L(-19, -48, u)),
-     tun_uv, None, True, "wetRock", weight=0.85)
-grid("TunnelWetEast", 40, 3,
-     lambda u, v: (7 - wall_disp(L(-19, -48, u), v * 2.2, 57.9, 29) * 0.8 - 0.06, v * 2.2, L(-19, -48, u)),
-     tun_uv, None, False, "wetRock", weight=0.85)
-grid("TunnelCeiling", 12, 40,
-     lambda u, v: (L(-7, 7, u),
-                   10.5 - (L(-7, 7, u) / 7) ** 2 * 1.3 - (0.5 + 0.5 * fbm(L(-5, 5, u), 0, L(-19, -48, v), 83.1)) * 0.35,
-                   L(-19, -48, v)),
-     lambda u, v: (u * 10 / 12, v * 29 / 12), None, False, "rockDark")
-grid("TunnelFloor", 12, 36,
-     lambda u, v: (L(-7, 7, u),
-                   -0.03 + (0.5 + 0.5 * fbm(L(-5, 5, u), 0, L(-19, -48, v), 97.3)) * 0.12 *
-                   min(1.0, max(0.0, (abs(L(-7, 7, u)) / 7 - 0.45) / 0.5)),
-                   L(-19, -48, v)),
-     lambda u, v: (u * 10 / 12, v * 29 / 12), None, True, "floor", weight=0.12)
-# --- exterior: tunnel opens to an outside ledge (v0.1.18) ---
-grid("ExtFloor", 14, 10,
-     lambda u, v: (L(-11, 11, u),
-                   -0.03 - max(0.0, (L(-48, -62, v) + 58) / -4) ** 2 * 1.2
-                   + (0.5 + 0.5 * fbm(L(-11, 11, u), 0, L(-48, -62, v), 97.3)) * 0.10
-                   * min(1.0, max(0.0, (abs(L(-11, 11, u)) / 11 - 0.4) / 0.55)),
-                   L(-48, -62, v)),
-     lambda u, v: (u * 22 / 12, v * 14 / 12), None, True, "floor", weight=0.12)
-grid("ExtWest", 12, 8,
-     lambda u, v: (L(-7, -11.5, u) + wall_disp(L(-48, -62, u), v * 12, 41.1, 29) * 0.8,
-                   v * L(13, 5, u), L(-48, -62, u)),
-     tun_uv, None, True, "rock")
-grid("ExtEast", 12, 8,
-     lambda u, v: (L(7, 11.5, u) - wall_disp(L(-48, -62, u), v * 12, 57.9, 29) * 0.8,
-                   v * L(13, 5, u), L(-48, -62, u)),
-     tun_uv, None, False, "rock")
+# --- tunnel: explicit arched tube in FINAL metres (v0.1.21) ---
+# T() converts final metres to authored coords so B() lands
+# exactly on the final position. Sculpt weight 0 everywhere
+# here: displacement/smooth never touch the bore or mouths.
+def T(p):
+    return (p[0] / SX, p[1] / SY, p[2] / SZ)
+
+def piece_final(name, verts_f, faces, uvs, mat, face_mats=None):
+    return make_piece(name, [T(v) for v in verts_f], faces, uvs,
+                      mat, [0.0] * len(verts_f), face_mats)
+
+# Arched profile: vertical walls x=+-2.0 to y=1.9, elliptical
+# arch (rx 2.0, ry 1.9) peaking at y=3.8. Bore is 4.0 x 3.8 m.
+PROFILE = [(-2.0, 0.0), (-2.0, 0.7), (-2.0, 1.4), (-2.0, 1.9)]
+for deg in range(165, 0, -15):
+    a = math.radians(deg)
+    PROFILE.append((2.0 * math.cos(a), 1.9 + 1.9 * math.sin(a)))
+PROFILE += [(2.0, 1.9), (2.0, 1.4), (2.0, 0.7), (2.0, 0.0)]
+
+def tube():
+    # (z, flare) rings: flared funnel into the chamber, straight
+    # bore, slight flare at the daylight exit. Jitter only ever
+    # scales the profile OUTWARD (>= 1.0), never into the bore.
+    rings = [(-4.55, 1.12), (-4.90, 1.05), (-5.30, 1.0)]
+    z = -5.95
+    while z > -12.3:
+        rings.append((z, 1.0))
+        z -= 0.65
+    rings += [(-12.55, 1.0), (-12.90, 1.04)]
+    verts, uvs, faces, fmats = [], [], [], []
+    for j, (rz, flare) in enumerate(rings):
+        for i, (px, py) in enumerate(PROFILE):
+            jit = 1.0 + 0.035 * (0.5 + 0.5 * fbm(i * 1.3, rz, 61.7, 61.7))
+            sc = flare * jit
+            verts.append((px * sc, py * sc if py > 0 else 0.0, rz))
+            uvs.append((i * 0.16, -rz / 3.0))
+    np_ = len(PROFILE)
+    for j in range(len(rings) - 1):
+        for i in range(np_ - 1):
+            a = j * np_ + i
+            b, c, d = a + 1, a + np_, a + np_ + 1
+            faces += [(a, c, b), (b, c, d)]  # normals into the bore
+            m = "wetRock" if i in (0, np_ - 2) else \
+                "rockDark" if 3 <= i <= np_ - 5 else "rock"
+            fmats += [m, m]
+    piece_final("TunnelTube", verts, faces, uvs, "rock", fmats)
+
+def frame_band(name, z, outer, facing):
+    # Flat arch band around a mouth, covering the jagged wall hole.
+    verts, uvs, faces = [], [], []
+    for i, (px, py) in enumerate(PROFILE):
+        verts.append((px, py, z))
+        verts.append((px * outer, py * outer if py > 0 else 0.0, z))
+        uvs += [(i * 0.16, 0.0), (i * 0.16, 0.2)]
+    for i in range(len(PROFILE) - 1):
+        a, b, c, d = i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 3
+        faces += [(a, b, c), (b, d, c)] if facing > 0 else \
+                 [(a, c, b), (b, c, d)]
+    piece_final(name, verts, faces, uvs, "rockDark")
+
+def final_box(name, center, size, mat="rockDark"):
+    hx, hy, hz = size[0] / 2, size[1] / 2, size[2] / 2
+    cx, cy, cz = center
+    corners = [(cx + dx * hx, cy + dy * hy, cz + dz * hz)
+               for dz in (-1, 1) for dy in (-1, 1) for dx in (-1, 1)]
+    # index bits: x=1, y=2, z=4 (offset by corner order above)
+    quads = [((0, 1, 3, 2), "z-"), ((4, 6, 7, 5), "z+"),
+             ((0, 4, 5, 1), "y-"), ((2, 3, 7, 6), "y+"),
+             ((0, 2, 6, 4), "x-"), ((1, 5, 7, 3), "x+")]
+    verts, uvs, faces = [], [], []
+    for quad, _ in quads:
+        base = len(verts)
+        for ci in quad:
+            verts.append(corners[ci])
+            uvs.append(((corners[ci][0] + corners[ci][2]) / 3.0,
+                        corners[ci][1] / 3.0))
+        faces += [(base, base + 2, base + 1), (base, base + 3, base + 2)]
+    piece_final(name, verts, faces, uvs, mat)
+
+def tunnel_floor():
+    # One flat strip: chamber mouth -> bore -> outside ledge.
+    # Width flares past the exit; edges droop outside the pad area.
+    rows = []
+    z = -4.55
+    while z > -16.35:
+        rows.append(z)
+        z -= 0.6
+    rows.append(-16.4)
+    verts, uvs, faces = [], [], []
+    seg = 8
+    for rz in rows:
+        half = 2.3 if rz > -12.9 else L(2.3, 3.4, min(1.0, (-12.9 - rz) / 3.5))
+        for i in range(seg + 1):
+            x = L(-half, half, i / seg)
+            y = 0.015 - max(0.0, abs(x) - 2.6) * 0.18
+            verts.append((x, y, rz))
+            uvs.append((x / 3.0, rz / 3.0))
+    for j in range(len(rows) - 1):
+        for i in range(seg):
+            a = j * (seg + 1) + i
+            b, c, d = a + 1, a + seg + 1, a + seg + 2
+            faces += [(a, b, c), (b, d, c)]  # normal up
+    piece_final("TunnelFloor", verts, faces, uvs, "floor")
+
+def ext_wall(side):
+    # Outside rock cheek flaring away from the exit mouth.
+    cols = [(-12.75, 2.15, 4.4), (-13.6, 2.45, 3.9), (-14.5, 2.75, 3.3),
+            (-15.4, 3.05, 2.8), (-16.4, 3.35, 2.4)]
+    verts, uvs, faces, fmats = [], [], [], []
+    for rz, rx, h in cols:
+        for ry, out in [(0.0, 0.0), (h * 0.5, 0.06), (h, 0.12), (h + 0.15, 0.9)]:
+            verts.append((side * (rx + out), ry, rz))
+            uvs.append((rz / 3.0, ry / 3.0))
+    for j in range(len(cols) - 1):
+        for i in range(3):
+            a = j * 4 + i
+            b, c, d = a + 4, a + 1, a + 5
+            faces += [(a, b, c), (b, d, c)] if side < 0 else \
+                     [(a, c, b), (b, c, d)]
+            m = "rockDark" if i == 2 else "rock"
+            fmats += [m, m]
+    piece_final("ExtWall", verts, faces, uvs, "rock", fmats)
+
+tube()
+tunnel_floor()
+frame_band("MouthFrame", -4.62, 1.18, +1)
+frame_band("ExitFrame", -12.92, 1.15, -1)
+# Cut-rock doorway jambs + lintels (inner faces x=+-2.0, lintel
+# underside y=3.82): clean rectangular mouths, nothing in the bore.
+final_box("MouthJambL", (-2.32, 2.2, -4.78), (0.64, 4.4, 0.36))
+final_box("MouthJambR", (2.32, 2.2, -4.78), (0.64, 4.4, 0.36))
+final_box("MouthLintel", (0.0, 4.16, -4.78), (5.28, 0.68, 0.36))
+final_box("ExitJambL", (-2.35, 2.2, -12.88), (0.70, 4.4, 0.36))
+final_box("ExitJambR", (2.35, 2.2, -12.88), (0.70, 4.4, 0.36))
+final_box("ExitLintel", (0.0, 4.21, -12.88), (5.40, 0.78, 0.36))
+ext_wall(-1)
+ext_wall(1)
 
 # --- stalactites / stalagmites (displaced cones, merged in) ---
 def cone(name, cx, cy, cz, radius, height, point_down, mat, seed):
@@ -242,13 +349,6 @@ for i in range(72):
     h = random.uniform(1.2, 3.2)
     cone("Stalactite", x, ceiling_y(x, z) - 0.15 - h / 2, z,
          random.uniform(0.35, 0.8), h, True, "rockDark", i * 1.37)
-    n_tite += 1
-for i in range(26):
-    x, z = random.uniform(-6.0, 6.0), random.uniform(-47, -20.5)
-    h = random.uniform(1.0, 3.0)
-    top = 10.35 - (x / 7) ** 2 * 1.3
-    cone("TunnelStalactite", x, top - h / 2, z,
-         random.uniform(0.3, 0.6), h, True, "rockDark", i * 1.91)
     n_tite += 1
 n_mite = 0
 for i in range(40):
@@ -289,53 +389,9 @@ def column(cx, cz, seed):
 for i, (cx, cz) in enumerate([(-8, 10), (12, 2), (-16, 6), (16, -10)]):
     column(cx, cz, 3.1 + i * 7.7)
 
-# --- arch over tunnel mouth: displaced rock lumps merged in ---
-for i in range(9):
-    t = i / 8
-    ang = L(math.pi, 0, t)
-    cx, cy, cz = math.cos(ang) * 6.4, 8.6 + math.sin(ang) * 1.6, -18.55
-    rad = random.uniform(0.7, 1.05)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rad * 0.28,
-                                          location=B((cx, cy, cz)))
-    ob = bpy.context.active_object
-    ob.name = "ArchRock"
-    for v in ob.data.vertices:
-        n = fbm(v.co.x, v.co.y, v.co.z, i * 3.3)
-        v.co *= (1 + n * 0.16)
-        v.co.z *= 0.85
-    # world-scale UVs from Unity-space coords
-    uv_layer = ob.data.uv_layers.active or ob.data.uv_layers.new(name="UVMap")
-    for loop in ob.data.loops:
-        co = ob.data.vertices[loop.vertex_index].co
-        uv_layer.data[loop.index].uv = ((co.x + cx) / 12, (co.z + cy) / 12)
-    ob.data.materials.append(MATS["rock" if i % 2 == 0 else "rockDark"])
-    vg = ob.vertex_groups.new(name="sculpt")
-    vg.add(list(range(len(ob.data.vertices))), 0.7, 'REPLACE')
-    pieces.append(ob)
-
-# --- exterior mouth arch + boulders (outside the tunnel) ---
-for i in range(11):
-    t = i / 10
-    ang = L(math.pi, 0, t)
-    cx, cy, cz = math.cos(ang) * 7.6, 8.4 + math.sin(ang) * 2.4, -48.6
-    rad = random.uniform(0.9, 1.4)
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=rad * 0.28,
-                                          location=B((cx, cy, cz)))
-    ob = bpy.context.active_object
-    ob.name = "ExtArchRock"
-    for v in ob.data.vertices:
-        v.co *= (1 + fbm(v.co.x, v.co.y, v.co.z, i * 2.9) * 0.16)
-    uv_layer = ob.data.uv_layers.active or ob.data.uv_layers.new(name="UVMap")
-    for loop in ob.data.loops:
-        co = ob.data.vertices[loop.vertex_index].co
-        uv_layer.data[loop.index].uv = ((co.x + cx) / 12, (co.z + cy) / 12)
-    ob.data.materials.append(MATS["rock" if i % 2 == 0 else "rockDark"])
-    vg = ob.vertex_groups.new(name="sculpt")
-    vg.add(list(range(len(ob.data.vertices))), 0.7, 'REPLACE')
-    pieces.append(ob)
 for i in range(14):
     side = -1 if i % 2 == 0 else 1
-    x, z = side * random.uniform(7.5, 10.5), random.uniform(-61, -49)
+    x, z = side * random.uniform(11.5, 15.0), random.uniform(-61, -49)
     h = random.uniform(0.8, 2.4)
     cone("ExtBoulder", x, h / 2 - 0.05, z,
          random.uniform(0.5, 1.0), h, False, "rock", i * 3.7)
@@ -450,7 +506,7 @@ bpy.ops.wm.obj_export(filepath=OUT_OBJ, export_selected_objects=False,
 # (WorldBuilder overrides with its own cave materials).
 with open(OUT_OBJ) as f:
     obj_text = f.read()
-header = ("# cave - Blender-sculpted faceted dark cave model (v0.1.18, 10x10 chamber, tunnel to outside)\n"
+header = ("# cave - Blender-sculpted faceted dark cave model (v0.1.21, 10x10 chamber, arched tunnel tube 4.0x3.8m to outside)\n"
           "#mat rock 0.3400 0.2900 0.2400 0\n"
           "#mat rockDark 0.2200 0.2000 0.1800 0\n"
           "#mat wetRock 0.2500 0.2100 0.1700 0\n"

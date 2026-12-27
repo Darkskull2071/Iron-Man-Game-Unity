@@ -15,7 +15,8 @@ namespace IronManGame
     /// (v0.1.18, interior tidied v0.1.19): 10x10 m chamber
     /// (x/z -5..5, vault ~4.9 m), workshop north-west, suit
     /// stands north-east, storage east, cot/shelves south,
-    /// lamp-lined tunnel north (z -5..-12.6) opening to an
+    /// lamp-lined tunnel north (z -4.6..-12.9, arched tube
+    /// 4.0 wide x 3.8 tall rebuilt in Blender v0.1.21) to an
     /// outside daylight ledge with the escape pad at z=-14.6.
     /// Spawn (0, 0.1, 4.2) facing -Z; centre floor and the
     /// spawn -> workshop -> tunnel paths stay clear of props.
@@ -1001,16 +1002,18 @@ namespace IronManGame
             Transform w = _world;
 
             // Invisible colliders matching the shell bounds:
-            // chamber x/z +-5, tunnel mouth ~2.8 wide in the
-            // north wall. Visible rock is the
-            // Blender cave model (BuildBlenderCave).
+            // chamber x/z +-5, tunnel mouth 4.1 wide x 3.85 tall
+            // in the north wall (v0.1.21 Blender tunnel tube:
+            // bore x +-2.0, arch peak 3.8; bounds sit just
+            // OUTSIDE the bore so nothing invisible blocks it).
+            // Visible rock is the Blender cave model.
             Box(w, new Vector3(0f, -0.5f, 0f), new Vector3(10.6f, 1f, 10.6f), floor, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(0f, 2.6f, 5.25f), new Vector3(10.6f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(-5.25f, 2.6f, 0f), new Vector3(1f, 6f, 10.6f), rock, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(5.25f, 2.6f, 0f), new Vector3(1f, 6f, 10.6f), rock, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(-3.35f, 2.6f, -5.25f), new Vector3(3.9f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(3.35f, 2.6f, -5.25f), new Vector3(3.9f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(0f, 4.05f, -5.25f), new Vector3(2.8f, 2.1f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(-3.68f, 2.6f, -5.25f), new Vector3(3.25f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(3.68f, 2.6f, -5.25f), new Vector3(3.25f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(0f, 4.5f, -5.25f), new Vector3(4.1f, 1.3f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
             // Stepped ceiling colliders approximating the vault
             // with the skylight hole left open in
             // the centre slab; sky plug above it stops flight
@@ -1212,13 +1215,13 @@ namespace IronManGame
 
             // Warning lamp above the tunnel mouth (door itself
             // was removed in v0.1.12; passage stays open).
-            Box(w, new Vector3(0f, 3.15f, -4.85f), new Vector3(0.55f, 0.3f, 0.24f),
+            Box(w, new Vector3(0f, 4.16f, -4.52f), new Vector3(0.55f, 0.3f, 0.24f),
                 Mat(new Color(0.16f, 0.16f, 0.18f), 0.6f, 0.6f));
-            Sphere(w, new Vector3(0f, 3.15f, -4.65f), 0.10f,
+            Sphere(w, new Vector3(0f, 4.16f, -4.32f), 0.10f,
                 Mat(new Color(1f, 0.25f, 0.15f), 0.3f, 0f, 2.2f))
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
-            _doorAlarmLight = PointLight(w, new Vector3(0f, 3.1f, -4.4f),
+            _doorAlarmLight = PointLight(w, new Vector3(0f, 4.0f, -4.1f),
                 new Color(1f, 0.3f, 0.18f), 0f, 10f);
 
             BuildWallLights(w);
@@ -1508,10 +1511,10 @@ namespace IronManGame
                 (new Vector3(4.72f, 2.3f, -2.6f), Vector3.left),
                 (new Vector3(3f, 2.3f, 4.72f), Vector3.back),
                 // Tunnel walls: lamps guiding out to daylight.
-                (new Vector3(-1.45f, 2.15f, -7f), Vector3.right),
-                (new Vector3(1.45f, 2.15f, -9f), Vector3.left),
-                (new Vector3(-1.45f, 2.15f, -11f), Vector3.right),
-                (new Vector3(1.45f, 2.15f, -12.4f), Vector3.left),
+                (new Vector3(-1.95f, 2.3f, -7f), Vector3.right),
+                (new Vector3(1.95f, 2.3f, -9f), Vector3.left),
+                (new Vector3(-1.95f, 2.3f, -11f), Vector3.right),
+                (new Vector3(1.95f, 2.3f, -12.4f), Vector3.left),
             };
             foreach (var (pos, inward) in spots)
             {
@@ -1794,7 +1797,7 @@ namespace IronManGame
                 new Vector3(9.4f, 3.6f, 9.4f), 200,
                 new Color(1f, 0.90f, 0.75f, 0.18f));
             _tunnelDust = MakeDust(w, new Vector3(0f, 1.9f, -8.8f),
-                new Vector3(3f, 3f, 7.6f), 90,
+                new Vector3(3.6f, 3.4f, 8.2f), 90,
                 new Color(1f, 0.88f, 0.72f, 0.16f));
             Material haze = HazeMat();
             foreach (Vector3 hp in new[]
@@ -1809,7 +1812,7 @@ namespace IronManGame
             {
                 bool tunnel = hp.z < -5f;
                 GameObject sheet = Box(w, hp,
-                    new Vector3(tunnel ? 3.1f : 9.6f, 2.9f, 0.05f),
+                    new Vector3(tunnel ? 3.9f : 9.6f, tunnel ? 3.6f : 2.9f, 0.05f),
                     haze, false,
                     new Vector3(0f, hp.z * 0.8f, 0f));
                 sheet.GetComponent<Renderer>().shadowCastingMode =
@@ -1833,13 +1836,16 @@ namespace IronManGame
             Material floor = Mat(new Color(0.32f, 0.27f, 0.22f), 1f);
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
-            // Tunnel z -5..-12.6, ~3.2 wide, ~3.4 tall.
-            // Invisible colliders; visible shell is the Blender
-            // cave model built in BuildCave.
-            Box(w, new Vector3(0f, -0.5f, -8.8f), new Vector3(4.2f, 1f, 8.2f), floor, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(0f, 3.85f, -8.8f), new Vector3(4.2f, 1f, 8.2f), rockDark, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(-1.95f, 1.8f, -8.8f), new Vector3(0.8f, 4.4f, 8.2f), rock, true).GetComponent<Renderer>().enabled = false;
-            Box(w, new Vector3(1.95f, 1.8f, -8.8f), new Vector3(0.8f, 4.4f, 8.2f), rock, true).GetComponent<Renderer>().enabled = false;
+            // Tunnel z -4.6..-12.9: Blender arched tube, bore
+            // 4.0 wide (x +-2.0) x 3.8 tall, flat floor.
+            // Invisible safety bounds sit just OUTSIDE the bore
+            // (sides inner x +-2.05, ceiling underside 3.85) so
+            // the MeshCollider tube is the real collision and
+            // nothing invisible narrows the passage (v0.1.21).
+            Box(w, new Vector3(0f, -0.5f, -8.75f), new Vector3(4.9f, 1f, 8.5f), floor, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(0f, 4.35f, -8.75f), new Vector3(4.9f, 1f, 8.5f), rockDark, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(-2.45f, 1.9f, -8.75f), new Vector3(0.8f, 4.6f, 8.5f), rock, true).GetComponent<Renderer>().enabled = false;
+            Box(w, new Vector3(2.45f, 1.9f, -8.75f), new Vector3(0.8f, 4.6f, 8.5f), rock, true).GetComponent<Renderer>().enabled = false;
             // Outside ledge bounds (daylight exit vista + pad,
             // no open world): floor, flared sides, end, sky plug.
             Box(w, new Vector3(0f, -0.5f, -14.5f), new Vector3(5.6f, 1f, 4.2f), floor, true).GetComponent<Renderer>().enabled = false;
@@ -1849,26 +1855,26 @@ namespace IronManGame
             Box(w, new Vector3(0f, 5.7f, -14.5f), new Vector3(6.4f, 0.8f, 4.2f), rockDark, true).GetComponent<Renderer>().enabled = false;
 
             // Tunnel shell is part of the Blender cave model.
-            for (int i = 0; i < 18; i++)
+            // Wall lamps alternating sides (v0.1.21): fixtures
+            // hug the tube walls (x +-1.9), no colliders, bore
+            // centre stays completely clear.
+            foreach (var (side, z) in new[]
             {
-                float side = i % 2 == 0 ? -1f : 1f;
-                Rock(w, new Vector3(side * Random.Range(1.2f, 1.45f), 0.14f,
-                    Random.Range(-12.3f, -5.6f)), Random.Range(0.14f, 0.32f),
-                    i % 2 == 0 ? rock : rockDark, 0.6f);
-            }
-            foreach (float z in new[] { -6.3f, -8.3f, -10.3f, -12.1f })
+                (-1f, -6.3f), (1f, -8.3f), (-1f, -10.3f), (1f, -12.1f)
+            })
             {
-                Cylinder(w, new Vector3(0f, 3.15f, z), 0.02f, 0.55f,
-                    Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
-                Cone(w, new Vector3(0f, 2.82f, z), 0.32f, 0.26f,
+                Box(w, new Vector3(side * 1.94f, 2.62f, z),
+                    new Vector3(0.12f, 0.4f, 0.3f),
+                    Mat(new Color(0.16f, 0.16f, 0.18f), 0.55f, 0.7f, 0f, "metal"));
+                Cone(w, new Vector3(side * 1.74f, 2.78f, z), 0.26f, 0.24f,
                     Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
                     pointDown: false);
-                Sphere(w, new Vector3(0f, 2.66f, z), 0.14f,
+                Sphere(w, new Vector3(side * 1.74f, 2.62f, z), 0.13f,
                     Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 2.4f))
                     .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off;
                 _tunnelLamps.Add(RegisterProcLight(PointLight(w,
-                    new Vector3(0f, 2.5f, z),
+                    new Vector3(side * 1.45f, 2.45f, z),
                     new Color(1f, 0.78f, 0.5f), 1.6f, 8f),
                     0.04f, 36f));
             }
