@@ -1,4 +1,8 @@
-# Iron Man Game — Unity Port v0.1.26
+# Iron Man Game — Unity Port v0.1.27
+
+## v0.1.27
+
+Hotfix: menu input — title buttons unclickable and Enter dead even with Active Input Handling = Both. Menus now use EventSystem-independent manual hit-testing (RectTransform screen rects, manual hover, click dedupe vs uGUI); title also starts on A; every delivered key/mouse press logs once to Console ("key: Return") and the debug line shows state, last key and mouse position, warning "no input seen - click Game view" after 10 s idle on title; each Update section is try/catch-isolated with first-exception logging and state transitions log; editor guard focuses the Game view on entering Play so legacy Input actually reaches the game.
 
 ## v0.1.26
 

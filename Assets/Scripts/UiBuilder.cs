@@ -31,6 +31,21 @@ namespace IronManGame
         private Text _hintLabel;
         private float _hintTimer;
         private Text _debugLabel;
+        // v0.1.27 manual menu hit-testing registry: every
+        // MakeButton registers here so clicks work even if
+        // EventSystem/GraphicRaycaster deliver nothing.
+        private class ManualButton
+        {
+            public string Name;
+            public RectTransform Rt;
+            public Image Img;
+            public System.Action Action;
+            public Color BaseColor;
+            public float LastInvoke = -99f;
+        }
+        private readonly System.Collections.Generic.List<ManualButton>
+            _manualButtons =
+            new System.Collections.Generic.List<ManualButton>();
         private Image _damageFlash;
         private Image _whiteFlash;
         private string _promptCache = "<none>";
@@ -122,12 +137,25 @@ namespace IronManGame
             colors.pressedColor = new Color(0.75f, 0.85f, 1f);
             colors.selectedColor = new Color(1.35f, 1.30f, 1.10f);
             button.colors = colors;
-            button.onClick.AddListener(onClick);
+            var entry = new ManualButton
+            {
+                Name = text,
+                Action = onClick,
+                BaseColor = image.color
+            };
+            // Both EventSystem and manual hit-testing route
+            // through InvokeManualButton, which dedupes a
+            // click delivered by both paths.
+            button.onClick.AddListener(
+                () => InvokeManualButton(entry));
             Rect(go, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos,
                 new Vector2(width, 54f), new Vector2(0.5f, 0.5f));
             MakeText(go.transform, text, 24, new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(width, 54f),
                 TextAnchor.MiddleCenter, bold: true);
+            entry.Rt = go.GetComponent<RectTransform>();
+            entry.Img = image;
+            _manualButtons.Add(entry);
             return button;
         }
 
@@ -203,7 +231,7 @@ namespace IronManGame
             // Tucker can report exactly where the game thinks
             // it is. Top-right, small, never blocks clicks.
             _debugLabel = MakeText(c, "", 14, new Vector2(1f, 1f),
-                new Vector2(-16f, -16f), new Vector2(520f, 22f),
+                new Vector2(-16f, -26f), new Vector2(860f, 44f),
                 TextAnchor.MiddleRight,
                 color: new Color(0.75f, 0.85f, 1f, 0.75f));
 
@@ -341,6 +369,70 @@ namespace IronManGame
             return fill;
         }
 
+        private void InvokeManualButton(ManualButton entry)
+        {
+            // Dedupe: EventSystem click + manual hit-test for
+            // the same physical click must fire only once.
+            if (Time.unscaledTime - entry.LastInvoke < 0.35f)
+                return;
+            entry.LastInvoke = Time.unscaledTime;
+            Debug.Log("IronManGame: menu button: " + entry.Name);
+            entry.Action();
+        }
+
+        private static bool ScreenRectContains(RectTransform rt,
+            Vector2 screenPos)
+        {
+            // Overlay canvas: RectangleContainsScreenPoint with
+            // a null camera is exact. Corner fallback covers a
+            // canvas whose scale/parents confuse the first test.
+            if (RectTransformUtility.RectangleContainsScreenPoint(
+                    rt, screenPos, null))
+                return true;
+            var corners = new Vector3[4];
+            rt.GetWorldCorners(corners);
+            float minX = float.MaxValue, minY = float.MaxValue;
+            float maxX = float.MinValue, maxY = float.MinValue;
+            foreach (Vector3 corner in corners)
+            {
+                minX = Mathf.Min(minX, corner.x);
+                minY = Mathf.Min(minY, corner.y);
+                maxX = Mathf.Max(maxX, corner.x);
+                maxY = Mathf.Max(maxY, corner.y);
+            }
+            return screenPos.x >= minX && screenPos.x <= maxX
+                && screenPos.y >= minY && screenPos.y <= maxY;
+        }
+
+        // v0.1.27: EventSystem-independent menu input. Hover
+        // highlight + click by RectTransform screen rect, for
+        // every menu screen (title/pause/dead/win/controls).
+        private void UpdateManualMenu()
+        {
+            if (_state == State.Playing) return;
+            Vector2 mouse = Input.mousePosition;
+            ManualButton hovered = null;
+            foreach (ManualButton entry in _manualButtons)
+            {
+                if (entry.Rt == null
+                    || !entry.Rt.gameObject.activeInHierarchy)
+                {
+                    if (entry.Img != null)
+                        entry.Img.color = entry.BaseColor;
+                    continue;
+                }
+                if (ScreenRectContains(entry.Rt, mouse))
+                    hovered = entry; // last drawn wins
+            }
+            foreach (ManualButton entry in _manualButtons)
+                if (entry.Img != null)
+                    entry.Img.color = entry == hovered
+                        ? new Color(0.16f, 0.24f, 0.38f, 0.95f)
+                        : entry.BaseColor;
+            if (hovered != null && Input.GetMouseButtonDown(0))
+                InvokeManualButton(hovered);
+        }
+
         private void ShowControls(State returnTo)
         {
             _controlsReturn = returnTo;
@@ -364,12 +456,20 @@ namespace IronManGame
         private void RefreshDebugLine()
         {
             if (_debugLabel == null) return;
-            _debugLabel.text = "v" + Version + " - " + _state
+            Vector3 mouse = Input.mousePosition;
+            string text = "v" + Version + " - " + _state
                 + (_state == State.Playing
                     ? (Cursor.lockState == CursorLockMode.Locked
                         ? " - mouse locked"
                         : " - click game to lock mouse")
-                    : "");
+                    : "")
+                + " - key: " + _lastKey
+                + " - mouse (" + (int)mouse.x + ","
+                + (int)mouse.y + ")";
+            if (_state == State.Title && _titleTime > 10f
+                && !_anyInputSeen)
+                text += "\nno input seen - click Game view";
+            _debugLabel.text = text;
         }
 
         private void RefreshHudVisibility()

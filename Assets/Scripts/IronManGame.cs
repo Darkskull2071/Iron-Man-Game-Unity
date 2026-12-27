@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.26) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.27) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.26";
+        public const string Version = "0.1.27";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -45,6 +45,20 @@ namespace IronManGame
         private Vector3 _lastMousePos;
         private bool _mousePosInit;
         private float _debugTimer;
+        // v0.1.27 menu-input diagnostics: last key/mouse seen,
+        // title dwell time, one-shot key logs, and per-section
+        // Update exception isolation.
+        private string _lastKey = "none";
+        private Vector3 _diagMousePos;
+        private bool _diagMouseInit;
+        private float _titleTime;
+        private bool _anyInputSeen;
+        private readonly HashSet<string> _loggedKeys =
+            new HashSet<string>();
+        private readonly HashSet<string> _loggedSections =
+            new HashSet<string>();
+        private static readonly KeyCode[] AllKeys =
+            (KeyCode[])System.Enum.GetValues(typeof(KeyCode));
         private bool _wasFlying;
         private float _blastCooldown;
         private float _unibeamCharge;
@@ -196,7 +210,15 @@ namespace IronManGame
 
         private void SetState(State state)
         {
+            if (_state != state)
+                Debug.Log("IronManGame: state " + _state
+                    + " -> " + state);
             _state = state;
+            if (state == State.Title)
+            {
+                _titleTime = 0f;
+                _anyInputSeen = false;
+            }
             bool menu = state != State.Playing;
             Cursor.lockState = menu ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = menu;
@@ -253,6 +275,55 @@ namespace IronManGame
                 || Input.GetKey(KeyCode.JoystickButton8); // left stick click
         }
 
+        // v0.1.27: record + log (once per key) every key/mouse
+        // press legacy Input actually delivers, so a Console
+        // screenshot proves whether input reaches the game at
+        // all (focus/handler problem) or dies downstream.
+        private void PollInputDiagnostics()
+        {
+            Vector3 mouse = Input.mousePosition;
+            if (_diagMouseInit
+                && (mouse - _diagMousePos).sqrMagnitude > 4f)
+                _anyInputSeen = true;
+            _diagMousePos = mouse;
+            _diagMouseInit = true;
+            for (int i = 0; i < 3; i++)
+            {
+                if (!Input.GetMouseButtonDown(i)) continue;
+                _anyInputSeen = true;
+                _lastKey = "Mouse" + i;
+                if (_loggedKeys.Add(_lastKey))
+                    Debug.Log("IronManGame: key: " + _lastKey
+                        + " at (" + (int)mouse.x + ","
+                        + (int)mouse.y + ")");
+            }
+            foreach (KeyCode key in AllKeys)
+            {
+                if (key == KeyCode.None) continue;
+                bool down;
+                try { down = Input.GetKeyDown(key); }
+                catch (System.Exception) { continue; }
+                if (!down) continue;
+                _anyInputSeen = true;
+                _lastKey = key.ToString();
+                if (_loggedKeys.Add(_lastKey))
+                    Debug.Log("IronManGame: key: " + _lastKey);
+            }
+        }
+
+        // v0.1.27: one throwing section must never silently
+        // kill the rest of Update (input included) every frame.
+        private void SafeSection(string name, System.Action fn)
+        {
+            try { fn(); }
+            catch (System.Exception e)
+            {
+                if (_loggedSections.Add(name))
+                    Debug.LogError("IronManGame: Update section '"
+                        + name + "' threw: " + e);
+            }
+        }
+
         private void HandleMenuKeys()
         {
             if (_state == State.Playing)
@@ -289,6 +360,7 @@ namespace IronManGame
                 if (Input.GetKeyDown(KeyCode.Return)
                     || Input.GetKeyDown(KeyCode.KeypadEnter)
                     || Input.GetKeyDown(KeyCode.Space)
+                    || Input.GetKeyDown(KeyCode.A)
                     || Input.GetKeyDown(KeyCode.JoystickButton7) // Start
                     || Input.GetKeyDown(KeyCode.JoystickButton0)) // A
                     OnStart();
@@ -299,24 +371,32 @@ namespace IronManGame
 
         private void Update()
         {
-            HandleMenuKeys();
+            // v0.1.27: every section isolated; input first.
+            SafeSection("diagnostics", PollInputDiagnostics);
+            SafeSection("manual-menu", UpdateManualMenu);
+            SafeSection("menu-keys", HandleMenuKeys);
+            if (_state == State.Title)
+                _titleTime += Time.unscaledDeltaTime;
 
             if (_state == State.Title)
             {
-                // Slow look-around behind the title screen.
-                _yaw = 180f + Mathf.Sin(Time.time * 0.16f) * 32f;
-                _pitch = -4f;
-                ApplyLook();
+                SafeSection("title-look", () =>
+                {
+                    // Slow look-around behind the title screen.
+                    _yaw = 180f + Mathf.Sin(Time.time * 0.16f) * 32f;
+                    _pitch = -4f;
+                    ApplyLook();
+                });
             }
             _debugTimer -= Time.unscaledDeltaTime;
             if (_debugTimer <= 0f)
             {
-                _debugTimer = 0.25f;
-                RefreshDebugLine();
+                _debugTimer = 0.1f;
+                SafeSection("debug-line", RefreshDebugLine);
             }
             if (_state != State.Playing)
             {
-                UpdateAmbientFx(0f);
+                SafeSection("ambient", () => UpdateAmbientFx(0f));
                 return;
             }
 
@@ -338,19 +418,19 @@ namespace IronManGame
             _hintCooldown = Mathf.Max(0f, _hintCooldown - dt);
             _blastCooldown = Mathf.Max(0f, _blastCooldown - dt);
 
-            UpdateLook(dt);
-            UpdateMovement(dt);
-            UpdatePickups();
-            UpdateTurrets(dt);
-            UpdateProjectiles(dt);
-            UpdateCombat(dt);
-            UpdateTriggers();
-            UpdatePrompt();
-            UpdateAmbientFx(dt);
+            SafeSection("look", () => UpdateLook(dt));
+            SafeSection("movement", () => UpdateMovement(dt));
+            SafeSection("pickups", UpdatePickups);
+            SafeSection("turrets", () => UpdateTurrets(dt));
+            SafeSection("projectiles", () => UpdateProjectiles(dt));
+            SafeSection("combat", () => UpdateCombat(dt));
+            SafeSection("triggers", UpdateTriggers);
+            SafeSection("prompt", UpdatePrompt);
+            SafeSection("ambient", () => UpdateAmbientFx(dt));
 
             if (_elapsed - _lastDamageTime > 5f && _health > 0f)
                 _health = Mathf.Min(100f, _health + 5f * dt);
-            RefreshHud();
+            SafeSection("hud", () => RefreshHud());
         }
 
         private void ApplyLook()

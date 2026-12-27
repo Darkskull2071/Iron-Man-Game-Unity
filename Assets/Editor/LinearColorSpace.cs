@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -35,7 +36,7 @@ namespace IronManGame.Editor
         static LinearColorSpace()
         {
             Debug.Log("IronManGame: editor guard "
-                + "v0.1.26 ran.");
+                + "v0.1.27 ran.");
             EnforceProjectSettings();
             // v0.1.22: input handling kept reverting after
             // auto-updates — the updater overwrote
@@ -65,6 +66,12 @@ namespace IronManGame.Editor
             {
                 if (state == PlayModeStateChange.EnteredPlayMode)
                 {
+                    // v0.1.27: legacy Input only reaches the
+                    // game when the Game view has focus; after
+                    // Play the Console/Project view often keeps
+                    // it, so keys/clicks look dead. Focus the
+                    // Game view once Play has started.
+                    EditorApplication.delayCall += FocusGameView;
                     // Objects spawn over the first frames;
                     // strip repeatedly for ~5 s of Play.
                     double until = EditorApplication
@@ -82,6 +89,38 @@ namespace IronManGame.Editor
                     EditorApplication.update += tick;
                 }
             };
+        }
+
+        private static void FocusGameView()
+        {
+            try
+            {
+                System.Type gameView = System.Type.GetType(
+                    "UnityEditor.GameView,UnityEditor");
+                if (gameView == null) return;
+                MethodInfo focus = typeof(EditorWindow)
+                    .GetMethods(BindingFlags.Public
+                        | BindingFlags.Static)
+                    .FirstOrDefault(m =>
+                        m.Name == "FocusWindowIfItsOpen"
+                        && m.IsGenericMethodDefinition);
+                if (focus != null)
+                {
+                    focus.MakeGenericMethod(gameView)
+                        .Invoke(null, null);
+                    Debug.Log("IronManGame: Game view focused "
+                        + "for input.");
+                    return;
+                }
+                EditorWindow window = EditorWindow.GetWindow(
+                    gameView, false, null, false);
+                if (window != null) window.Focus();
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("IronManGame: could not focus "
+                    + "Game view: " + e.Message);
+            }
         }
 
         private static void OnSceneOpened(Scene scene,
