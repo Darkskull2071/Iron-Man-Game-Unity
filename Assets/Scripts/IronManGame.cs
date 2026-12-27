@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.21) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.18) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.21";
+        public const string Version = "0.1.18";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -146,9 +146,6 @@ namespace IronManGame
         private ParticleSystem _smokeFx;
         private ParticleSystem _thrusterFx;
         private int _qualityLevel = 1; // 0 Low, 1 Medium (default), 2 High
-        // v0.1.21 navmesh-readiness waypoint graph (no guards
-        // yet — pathing data ready for when Tucker wants them).
-        private NavGraph _navGraph;
         private static readonly string[] QualityNames = { "LOW", "MEDIUM", "HIGH" };
 
         private ProceduralAudio _audio;
@@ -176,9 +173,6 @@ namespace IronManGame
             BuildPickups();
             BuildTurrets();
             BuildRingsAndBeacon();
-            _navGraph = NavGraph.Build(TerrainHeight);
-            Debug.Log("NavGraph ready: " + _navGraph.NodeCount
-                + " waypoints (base/tunnel/valley).");
             BuildReflectionProbe();
             BuildUi();
             ApplyQuality();
@@ -1138,11 +1132,6 @@ namespace IronManGame
         // texels; High reaches the beacon from the tunnel mouth.
         private void ApplyQuality()
         {
-            // v0.1.21: F2 grass density (Low hides every
-            // other tuft; terrain mesh itself is one draw).
-            for (int i = 0; i < _grassTufts.Count; i++)
-                _grassTufts[i].SetActive(
-                    _qualityLevel > 0 || i % 2 == 0);
             if (HdrpActive)
             {
                 // HDRP quality (v0.1.12): pipeline asset owns

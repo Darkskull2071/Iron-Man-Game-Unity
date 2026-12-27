@@ -181,7 +181,6 @@ Shader "IronMan/ForgeFireHDRP"
                     alpha = body * body * body * erode;
                 }
                 float a = alpha * i.color.a * _Intensity;
-                clip(a - 0.004); // no faint quad edges
                 return float4(i.color.rgb * a, a);
             }
             ENDHLSL

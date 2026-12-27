@@ -32,9 +32,6 @@ namespace IronManGame
         private readonly List<GameObject> _shaftPieces =
             new List<GameObject>();
         private ParticleSystem _shaftDust;
-        // v0.1.21 valley grass tufts (F2 density toggle).
-        private readonly List<GameObject> _grassTufts =
-            new List<GameObject>();
         // Stalagmite base positions (v0.1.12 set dressing puts
         // rubble/scree clusters around each one).
         private readonly List<Vector3> _stalagmiteBases =
@@ -47,14 +44,7 @@ namespace IronManGame
 
         // ---------------------------------------------------------- materials
 
-        // v0.1.21 Material Maker-style upgrade: 512px maps,
-        // multi-octave + voronoi-crack height fields, tinted
-        // albedo. Height fields are cached per kind so the
-        // four maps (albedo/normal/metallic/AO) share one
-        // generation pass and stay in register.
-        private const int TexSize = 512;
-        private readonly Dictionary<string, float[]> _heightCache =
-            new Dictionary<string, float[]>();
+        private const int TexSize = 256;
 
         /// <summary>Perlin noise blended at the four corners so the
         /// texture tiles seamlessly at TexSize (v0.1.4: albedo and
@@ -73,218 +63,22 @@ namespace IronManGame
             return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v);
         }
 
-        // SStep defined once in DayNight.cs (dedupe fix, v0.1.21 revert)
-
-        /// <summary>Seamless Voronoi edge distance (F2-F1):
-        /// 0 on cell borders, growing inside cells. Cell
-        /// coordinates wrap modulo the cell count so the
-        /// pattern tiles at TexSize. Drives rock cracks,
-        /// dirt pebbles and floor-plate grout.</summary>
-        private static float TileVoronoiEdge(int x, int y,
-            int cells, float jitter, int seed)
-        {
-            float u = x / (float)TexSize * cells;
-            float v = y / (float)TexSize * cells;
-            int iu = (int)Mathf.Floor(u);
-            int iv = (int)Mathf.Floor(v);
-            float f1 = float.MaxValue, f2 = float.MaxValue;
-            for (int oy = -1; oy <= 1; oy++)
-            for (int ox = -1; ox <= 1; ox++)
-            {
-                int cx = iu + ox;
-                int cy = iv + oy;
-                int wx = ((cx % cells) + cells) % cells;
-                int wy = ((cy % cells) + cells) % cells;
-                // Deterministic per-cell feature point.
-                float hx = Mathf.PerlinNoise(
-                    wx * 17.31f + seed, wy * 29.17f + seed * 0.7f);
-                float hy = Mathf.PerlinNoise(
-                    wx * 41.13f - seed, wy * 13.71f + seed * 1.3f);
-                float px = cx + 0.5f + (hx - 0.5f) * jitter;
-                float py = cy + 0.5f + (hy - 0.5f) * jitter;
-                float dx = px - u;
-                float dy = py - v;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                if (d < f1) { f2 = f1; f1 = d; }
-                else if (d < f2) { f2 = d; }
-            }
-            return f2 - f1;
-        }
-
-        /// <summary>Multi-octave seamless fBm over TileNoise.</summary>
-        private static float TileFbm(int x, int y, float scale,
-            int octaves, float seedOffset)
-        {
-            float sum = 0f, amp = 1f, ampSum = 0f;
-            float freq = scale;
-            for (int i = 0; i < octaves; i++)
-            {
-                sum += TileNoise(x, y, freq,
-                    seedOffset + i * 37f, seedOffset * 0.6f) * amp;
-                ampSum += amp;
-                amp *= 0.5f;
-                freq *= 2.03f;
-            }
-            return sum / ampSum;
-        }
-
-        /// <summary>Procedural height for a surface kind, 0..1.
-        /// v0.1.21 Material Maker-style node recipes per kind:
-        /// rock = fBm + voronoi crack carve + strata;
-        /// floor = metal/stone plates with grout + rivets;
-        /// metal/suit = brushed streaks + panel seams;
-        /// wood = grain + knots; grass/dirt = fBm + speckle/
-        /// pebble cells. Single source for albedo, normal,
-        /// metallic/smoothness and AO so every map agrees.</summary>
+        /// <summary>Procedural height for a surface kind, 0..~1.2.
+        /// Single source for both the albedo grain and the normal
+        /// map derived from it.</summary>
         private static float HeightValue(string kind, int x, int y)
         {
-            float h;
-            switch (kind)
-            {
-                case "rock":
-                {
-                    h = TileFbm(x, y, 0.028f, 4, 3f);
-                    float crack = TileVoronoiEdge(x, y, 7, 0.9f, 11);
-                    h -= 0.38f * (1f - SStep(0f, 0.10f, crack));
-                    // Sediment strata bands, warped by noise.
-                    float strata = Mathf.Sin((y / (float)TexSize * 9f
-                        + h * 1.4f) * Mathf.PI * 2f);
-                    h += strata * 0.035f;
-                    break;
-                }
-                case "floor":
-                {
-                    // 4x4 plates: grout lines on plate borders,
-                    // per-plate height offset, rivets in corners.
-                    float pu = x / (float)TexSize * 4f;
-                    float pv = y / (float)TexSize * 4f;
-                    float fu = Mathf.Abs(pu - Mathf.Floor(pu) - 0.5f);
-                    float fv = Mathf.Abs(pv - Mathf.Floor(pv) - 0.5f);
-                    float grout = SStep(0.44f, 0.5f,
-                        Mathf.Max(fu, fv));
-                    float plate = Mathf.PerlinNoise(
-                        Mathf.Floor(pu) * 23.7f + 4f,
-                        Mathf.Floor(pv) * 31.9f + 9f);
-                    h = 0.62f + plate * 0.14f
-                        + TileFbm(x, y, 0.06f, 3, 21f) * 0.18f;
-                    h -= grout * 0.42f;
-                    float crack = TileVoronoiEdge(x, y, 5, 0.8f, 31);
-                    h -= 0.16f * (1f - SStep(0f, 0.05f, crack));
-                    // Rivets: raised dots near plate corners.
-                    float ru = Mathf.Min(Mathf.Abs(pu - Mathf.Round(pu)),
-                        1f);
-                    float rv = Mathf.Min(Mathf.Abs(pv - Mathf.Round(pv)),
-                        1f);
-                    float rivet = SStep(0.10f, 0.03f,
-                        Mathf.Sqrt(ru * ru + rv * rv));
-                    h += rivet * 0.10f * (1f - grout);
-                    break;
-                }
-                case "metal":
-                case "suit":
-                {
-                    // Brushed metal: fine horizontal streaks
-                    // (integer cycles = seamless) + soft fBm.
-                    float streakCycles = kind == "suit" ? 180f : 120f;
-                    float streak = 0.5f + 0.5f * Mathf.Sin(
-                        (streakCycles * y / TexSize
-                        + TileNoise(x, y, 0.05f, 60f, 0f) * 6f)
-                        * Mathf.PI * 2f);
-                    h = 0.55f + TileFbm(x, y, 0.03f, 3, 51f) * 0.22f
-                        + streak * 0.10f;
-                    // Panel seams (2x2) carved in.
-                    float pu = x / (float)TexSize * 2f;
-                    float pv = y / (float)TexSize * 2f;
-                    float seam = SStep(0.485f, 0.5f,
-                        Mathf.Max(
-                            Mathf.Abs(pu - Mathf.Floor(pu) - 0.5f),
-                            Mathf.Abs(pv - Mathf.Floor(pv) - 0.5f)));
-                    h -= seam * 0.20f;
-                    break;
-                }
-                case "wood":
-                {
-                    float grain = TileFbm(x, y, 0.02f, 3, 71f);
-                    h = 0.5f + 0.5f * Mathf.Sin(
-                        (22f * y / TexSize + grain * 2.6f)
-                        * Mathf.PI * 2f);
-                    h = 0.35f + h * 0.45f + grain * 0.2f;
-                    break;
-                }
-                case "grass":
-                {
-                    h = TileFbm(x, y, 0.05f, 4, 91f) * 0.7f
-                        + TileNoise(x, y, 0.45f, 130f, 0f) * 0.3f;
-                    break;
-                }
-                case "dirt":
-                {
-                    h = TileFbm(x, y, 0.045f, 4, 111f) * 0.75f;
-                    float pebble = TileVoronoiEdge(x, y, 14, 0.9f, 41);
-                    h += SStep(0.02f, 0.22f, pebble) * 0.25f;
-                    break;
-                }
-                default:
-                    h = TileFbm(x, y, 0.05f, 3, 7f);
-                    break;
-            }
-            return Mathf.Clamp01(h);
-        }
-
-        /// <summary>Cached height field per kind (512x512);
-        /// generated once, shared by all four PBR maps.</summary>
-        private float[] HeightField(string kind)
-        {
-            float[] field;
-            if (_heightCache.TryGetValue(kind, out field))
-                return field;
-            field = new float[TexSize * TexSize];
-            for (int y = 0; y < TexSize; y++)
-            for (int x = 0; x < TexSize; x++)
-                field[y * TexSize + x] = HeightValue(kind, x, y);
-            _heightCache[kind] = field;
-            return field;
-        }
-
-        /// <summary>Albedo tint variation per kind (multiplies
-        /// the material colour): warm/cool mineral patches in
-        /// rock, dark grout, blue-grey brushed streaks, green
-        /// variation in grass. Near-white so it never doubles
-        /// down on the authored material colour.</summary>
-        private static Color AlbedoTint(string kind, int x, int y,
-            float h)
-        {
-            float patch = TileNoise(x, y, 0.018f, 80f, 30f);
-            float v = 0.72f + h * 0.38f;
-            switch (kind)
-            {
-                case "rock":
-                    return new Color(
-                        v * (0.94f + patch * 0.12f),
-                        v * (0.96f + patch * 0.05f),
-                        v * (1.04f - patch * 0.10f));
-                case "floor":
-                    return new Color(v * 0.97f, v * 0.99f, v * 1.03f);
-                case "metal":
-                case "suit":
-                    return new Color(v * 0.96f, v * 0.99f, v * 1.05f);
-                case "grass":
-                    return new Color(
-                        v * (0.82f + patch * 0.30f),
-                        v * (1.02f + patch * 0.10f),
-                        v * (0.78f + patch * 0.18f));
-                case "dirt":
-                    return new Color(
-                        v * (1.05f - patch * 0.10f),
-                        v * (0.95f - patch * 0.05f),
-                        v * 0.85f);
-                case "wood":
-                    return new Color(
-                        v * (1.04f - patch * 0.08f),
-                        v * 0.96f, v * 0.88f);
-                default:
-                    return new Color(v, v, v);
-            }
+            float scale = kind == "rock" ? 0.055f
+                : kind == "floor" ? 0.09f
+                : kind == "wood" ? 0.02f : 0.14f;
+            float contrast = kind == "metal" || kind == "suit" ? 0.16f : 0.42f;
+            float n = TileNoise(x, y, scale, 0f, 0f) * 0.65f
+                + TileNoise(x, y, scale * 3.1f, 40f, 0f) * 0.35f;
+            if (kind == "wood")
+                // 22 whole grain cycles per tile = seamless.
+                n = 0.5f + 0.5f * Mathf.Sin(
+                    (22f * y / TexSize + n * 1.93f) * Mathf.PI * 2f);
+            return 1f - contrast + n * contrast * 1.4f;
         }
 
         private Texture2D NoiseTexture(string kind)
@@ -298,12 +92,13 @@ namespace IronManGame
                 anisoLevel = 4,
                 name = "noise_" + kind
             };
-            float[] field = HeightField(kind);
             var pixels = new Color[TexSize * TexSize];
             for (int y = 0; y < TexSize; y++)
             for (int x = 0; x < TexSize; x++)
-                pixels[y * TexSize + x] = AlbedoTint(kind, x, y,
-                    field[y * TexSize + x]);
+            {
+                float v = HeightValue(kind, x, y);
+                pixels[y * TexSize + x] = new Color(v, v, v);
+            }
             tex.SetPixels(pixels);
             tex.Apply();
             _texCache[kind] = tex;
@@ -322,15 +117,14 @@ namespace IronManGame
             // Tuned down from first estimates: wood grain and the
             // fine metal octave have steep pixel gradients and
             // would rib/sparkle at full strength.
-            // 512px field: gradients per pixel are half the
-            // old 256px ones, strengths roughly doubled.
-            float strength = kind == "rock" ? 3.0f
-                : kind == "floor" ? 2.6f
-                : kind == "wood" ? 0.9f
-                : kind == "grass" ? 1.2f
-                : kind == "dirt" ? 2.2f
-                : kind == "metal" ? 1.0f : 0.8f; // suit: subtle
-            float[] height = HeightField(kind);
+            float strength = kind == "rock" ? 1.6f
+                : kind == "floor" ? 1.3f
+                : kind == "wood" ? 0.45f
+                : kind == "metal" ? 0.5f : 0.4f; // suit: subtle
+            var height = new float[TexSize * TexSize];
+            for (int y = 0; y < TexSize; y++)
+            for (int x = 0; x < TexSize; x++)
+                height[y * TexSize + x] = HeightValue(kind, x, y);
             tex = new Texture2D(TexSize, TexSize, TextureFormat.RGB24,
                 true, true) // mipmaps, linear (normal data, not color)
             {
@@ -371,12 +165,15 @@ namespace IronManGame
         }
 
 
-        /// <summary>Normalized height 0..1 for PBR/AO
-        /// derivation. v0.1.21 HeightValue already returns
-        /// 0..1 for every kind.</summary>
-        private float Height01(string kind, int x, int y)
+        /// <summary>Normalized height 0..1 for PBR/AO derivation.
+        /// HeightValue ranges differ by kind (metal/suit are
+        /// low-contrast), so normalize per kind.</summary>
+        private static float Height01(string kind, int x, int y)
         {
-            return HeightField(kind)[y * TexSize + x];
+            float h = HeightValue(kind, x, y);
+            return kind == "metal" || kind == "suit"
+                ? Mathf.InverseLerp(0.82f, 1.07f, h)
+                : Mathf.InverseLerp(0.55f, 1.15f, h);
         }
 
         /// <summary>Metallic/smoothness map (v0.1.6), Unity Standard
@@ -407,10 +204,10 @@ namespace IronManGame
                 float t = Height01(kind, x, y); // 0 low .. 1 high
                 // Large soft patches so variation isn't uniform.
                 float patch = TileNoise(x, y, 0.02f, 80f, 30f);
-                float worn = SStep(0.45f, 0.95f, t)
+                float worn = Mathf.SmoothStep(0.45f, 0.95f, t)
                     * (0.55f + 0.45f * patch);
                 float damp = (1f - t) * (1f - t)
-                    * SStep(0.35f, 0.85f, patch);
+                    * Mathf.SmoothStep(0.35f, 0.85f, patch);
                 float metallicFactor, smoothnessFactor;
                 switch (kind)
                 {
@@ -434,11 +231,6 @@ namespace IronManGame
                         metallicFactor = 0.70f + 0.30f * t;
                         smoothnessFactor = 0.10f + 0.90f
                             * Mathf.Max(damp, worn * 0.85f);
-                        break;
-                    case "grass":
-                    case "dirt":
-                        metallicFactor = 0.85f;
-                        smoothnessFactor = 0.15f + 0.35f * damp;
                         break;
                     default: // rock
                         metallicFactor = 0.70f + 0.30f * t;
@@ -489,9 +281,8 @@ namespace IronManGame
                 anisoLevel = 4,
                 name = "occlusion_" + kind
             };
-            float floorAo = kind == "rock" || kind == "floor" ? 0.38f
-                : kind == "wood" || kind == "grass"
-                || kind == "dirt" ? 0.55f : 0.75f;
+            float floorAo = kind == "rock" || kind == "floor" ? 0.42f
+                : kind == "wood" ? 0.60f : 0.75f; // metal/suit: gentle
             var pixels = new Color[TexSize * TexSize];
             for (int y = 0; y < TexSize; y++)
             for (int x = 0; x < TexSize; x++)
@@ -525,17 +316,7 @@ namespace IronManGame
             float bumpScale = texKind == "rock" ? 1.0f
                 : texKind == "floor" ? 0.9f
                 : texKind == "wood" ? 0.7f
-                : texKind == "grass" ? 0.6f
-                : texKind == "dirt" ? 0.8f
                 : texKind == "metal" ? 0.45f : 0.4f;
-            // v0.1.21 per-kind tiling: plates/cracks read at
-            // architectural scale, grass/dirt tile finer.
-            float texScale = texKind == "rock" ? 2f
-                : texKind == "floor" ? 2f
-                : texKind == "grass" ? 7f
-                : texKind == "dirt" ? 4f
-                : texKind == "suit" ? 1.5f : 2.5f;
-            var tiling = new Vector2(texScale, texScale);
             if (hdrp)
             {
                 mat.SetColor("_BaseColor", color);
@@ -547,11 +328,11 @@ namespace IronManGame
                     mat.SetTexture("_BaseColorMap",
                         NoiseTexture(texKind));
                     mat.SetTextureScale("_BaseColorMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.SetTexture("_NormalMap",
                         NormalTexture(texKind));
                     mat.SetTextureScale("_NormalMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.SetFloat("_NormalScale", bumpScale);
                     mat.EnableKeyword("_NORMALMAP");
                     // MaskMap: R metallic G AO B detail
@@ -564,7 +345,7 @@ namespace IronManGame
                     mat.SetTexture("_MaskMap",
                         MetallicGlossTexture(texKind));
                     mat.SetTextureScale("_MaskMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.EnableKeyword("_MASKMAP");
                 }
                 if (emission > 0f)
@@ -589,7 +370,7 @@ namespace IronManGame
                     mat.SetTexture("_BumpMap",
                         NormalTexture(texKind));
                     mat.SetTextureScale("_BumpMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.SetFloat("_BumpScale", bumpScale);
                     mat.EnableKeyword("_NORMALMAP");
                     float glossFloor = texKind == "rock" ? 0.26f
@@ -600,12 +381,12 @@ namespace IronManGame
                     mat.SetTexture("_MetallicGlossMap",
                         MetallicGlossTexture(texKind));
                     mat.SetTextureScale("_MetallicGlossMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.EnableKeyword("_METALLICGLOSSMAP");
                     mat.SetTexture("_OcclusionMap",
                         OcclusionTexture(texKind));
                     mat.SetTextureScale("_OcclusionMap",
-                        tiling);
+                        new Vector2(3f, 3f));
                     mat.SetFloat("_OcclusionStrength",
                         texKind == "rock" || texKind == "floor"
                             ? 0.85f
@@ -929,32 +710,6 @@ namespace IronManGame
             return wrap;
         }
 
-        private Texture2D _particleSprite;
-
-        /// <summary>Procedural radial-falloff particle sprite
-        /// (soft dot), shared by all CPU particle systems.</summary>
-        private Texture2D ParticleSprite()
-        {
-            if (_particleSprite != null) return _particleSprite;
-            const int n = 64;
-            var tex = new Texture2D(n, n,
-                TextureFormat.RGBA32, false);
-            for (int y = 0; y < n; y++)
-            for (int x = 0; x < n; x++)
-            {
-                float dx = (x + 0.5f) / n * 2f - 1f;
-                float dy = (y + 0.5f) / n * 2f - 1f;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                float a = Mathf.Clamp01(1f - d);
-                a = a * a * (3f - 2f * a);
-                tex.SetPixel(x, y, new Color(1f, 1f, 1f, a));
-            }
-            tex.Apply();
-            tex.wrapMode = TextureWrapMode.Clamp;
-            _particleSprite = tex;
-            return tex;
-        }
-
         private ParticleSystem MakeParticles(Transform parent, Vector3 pos,
             Color color, float size, float lifetime, float speed,
             int maxParticles, float coneAngle = 25f, float gravity = 0f,
@@ -992,23 +747,6 @@ namespace IronManGame
             if (particleMat.HasProperty("_UnlitColor"))
                 particleMat.SetColor("_UnlitColor", color);
             particleMat.color = color;
-            // v0.1.20: HDRP/Particles/Unlit with no texture
-            // renders raw white squares (Tucker's screenshot:
-            // square-pixel cluster by the forge = shaft dust).
-            // Give every particle system a procedural radial
-            // falloff sprite + transparent additive blending.
-            Texture2D sprite = ParticleSprite();
-            if (particleMat.HasProperty("_BaseColorMap"))
-                particleMat.SetTexture("_BaseColorMap", sprite);
-            if (particleMat.HasProperty("_MainTex"))
-                particleMat.SetTexture("_MainTex", sprite);
-            if (particleMat.HasProperty("_SurfaceType"))
-                particleMat.SetFloat("_SurfaceType", 1f);
-            if (particleMat.HasProperty("_BlendMode"))
-                particleMat.SetFloat("_BlendMode", 1f);
-            if (particleMat.HasProperty("_AlphaCutoffEnable"))
-                particleMat.SetFloat("_AlphaCutoffEnable", 0f);
-            particleMat.renderQueue = 3000;
             renderer.material = particleMat;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
@@ -1520,8 +1258,7 @@ namespace IronManGame
             }
 
             // Forge alcove (east of chamber), bench (hall west),
-            // Mark I suit stand flush on chamber south wall
-            // (v0.1.20: bay structure removed, forge path clear).
+            // ONE Mark I suit bay (chamber east wall).
             BuildForge(new Vector3(6.35f, 0f, 5.93f), 0f);
             BuildWorkbench(CaveBenchPos - Vector3.up, 90f);
             // Reactor charging dock + holo accents at bench.
@@ -1531,12 +1268,12 @@ namespace IronManGame
                 0.03f, holo, new Vector3(90f, 0f, 0f),
                 "HoloRing").GetComponent<Renderer>()
                 .shadowCastingMode = ShadowCastingMode.Off;
-            Box(w, new Vector3(-2.88f, 1.75f, 1.35f),
-                new Vector3(0.03f, 0.45f, 0.70f), holo)
+            Box(w, new Vector3(-2.78f, 1.75f, 1.35f),
+                new Vector3(0.04f, 0.62f, 0.95f), holo)
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
-            Box(w, new Vector3(-2.88f, 1.22f, 1.35f),
-                new Vector3(0.03f, 0.22f, 0.52f), holo)
+            Box(w, new Vector3(-2.78f, 1.15f, 1.35f),
+                new Vector3(0.04f, 0.30f, 0.70f), holo)
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
             PointLight(w, new Vector3(-2.2f, 1.8f, 0.5f),
@@ -1628,25 +1365,13 @@ namespace IronManGame
             return go;
         }
 
-        /// <summary>v0.1.20: suit bay structure REMOVED at
-        /// Tucker's request — the backplate/pylons/blue holo
-        /// frame blocked the walkway and sightline from the
-        /// chamber to the forge. Only the Mark I suit stand
-        /// remains, flush against the chamber south wall,
-        /// well clear of the forge path. Frame parts still
-        /// reveal as the quest builds.</summary>
+        /// <summary>ONE Mark I suit bay on the chamber east
+        /// wall (v0.1.16; Mark II/III get a house later).
+        /// Backplate, pylons, holo strip, floor disc; the
+        /// suit frame parts reveal as the quest builds.</summary>
         private void BuildSuitBay(Transform w, Material rockDark,
             Material metal, Material holo)
         {
-            // Low dark floor plate + stand only. No blue,
-            // nothing tall, nothing in the way.
-            Cylinder(w, new Vector3(-1.9f, 0.03f, 8.45f), 0.62f,
-                0.06f, metal, collider: false);
-            BuildSuitFrame(new Vector3(-1.9f, 0.06f, 8.5f), 180f);
-            return;
-#pragma warning disable CS0162 // old bay kept dormant below
-            if (false)
-            {
             Box(w, new Vector3(2.82f, 1.7f, 6.9f),
                 new Vector3(0.18f, 3.4f, 1.7f), metal, true);
             foreach (float z in new[] { 6.02f, 7.78f })
@@ -1673,8 +1398,6 @@ namespace IronManGame
             PointLight(w, new Vector3(1.7f, 2.4f, 6.9f),
                 new Color(0.55f, 0.85f, 1f), 0.55f, 6f);
             BuildSuitFrame(new Vector3(2.35f, 0.12f, 6.9f), -90f);
-            }
-#pragma warning restore CS0162
         }
 
         private void BuildCaveLegacy()
@@ -2541,13 +2264,13 @@ namespace IronManGame
                 new Vector3(-1.9f, 0.26f, 1.2f),  // workbench
                 new Vector3(0.2f, 0.26f, 3.2f),
                 new Vector3(1.6f, 0.26f, 5.6f),
-                new Vector3(-1.9f, 0.3f, 8.3f),  // suit stand
+                new Vector3(2.3f, 0.3f, 6.6f),    // suit bay
             }, cable);
             BuildCable(w, new[]
             {
                 new Vector3(5.6f, 0.3f, 5.4f),    // forge
                 new Vector3(3.6f, 0.26f, 4.4f),
-                new Vector3(-1.6f, 0.26f, 8.1f), // suit stand
+                new Vector3(2.6f, 0.26f, 6.2f),   // suit bay
             }, cable);
             BuildCable(w, new[]
             {
@@ -2691,7 +2414,7 @@ namespace IronManGame
                 metal);
             for (int i = 0; i < 9; i++)
                 Sphere(w, new Vector3(
-                    -1.05f + Random.Range(-0.3f, 0.3f),
+                    -0.3f + Random.Range(-0.4f, 0.4f),
                     1.35f + Random.Range(0f, 0.18f),
                     Random.Range(-0.75f, 0.75f)),
                     Random.Range(0.13f, 0.22f),
@@ -2699,22 +2422,18 @@ namespace IronManGame
             // CPU fire fallback + GPU fire (v0.1.9); GPU sim
             // is world-space, so it gets the world position.
             ParticleSystem cpuFlames = MakeParticles(w,
-                new Vector3(-1.15f, 1.55f, 0f),
+                new Vector3(-0.3f, 1.6f, 0f),
                 new Color(1f, 0.6f, 0.2f, 0.8f), 0.18f, 0.8f,
                 1.4f, 90, 22f);
             ParticleSystem cpuSparks = MakeParticles(w,
-                new Vector3(-1.15f, 1.65f, 0f),
+                new Vector3(-0.3f, 1.7f, 0f),
                 new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f,
                 1.8f, 50, 18f);
             var gpuFireGo = new GameObject("GpuForgeFire");
             gpuFireGo.transform.SetParent(_world, false);
             _gpuFire = gpuFireGo.AddComponent<GpuForgeFire>();
-            // v0.1.20: emitter at the mouth front (local
-            // x -1.15, just outside the stone face at -1.1).
-            // It was at -0.3, inside the solid forge/hood
-            // geometry — coals showed, flames were occluded.
             Vector3 fireWorld = forgeGo.transform.TransformPoint(
-                new Vector3(-1.15f, 1.45f, 0f));
+                new Vector3(-0.3f, 1.5f, 0f));
             if (_gpuFire.Initialize(fireWorld,
                     new Vector3(0.34f, 0f, 0.62f)))
             {
@@ -2815,255 +2534,6 @@ namespace IronManGame
 
         // ---------------------------------------------------------- tunnel + outside
 
-
-        // ------------------------------------------------ FastNoise terrain
-        // v0.1.21: FastNoiseLite heightfield valley replacing
-        // the flat outside ground box. Rolling fBm hills +
-        // ridged detail, flattened where gameplay needs flat:
-        // tunnel mouth/path corridor, workshop pad, landing
-        // beacon. Rises toward the boundary ridges so the
-        // valley walls feel carved, not boxed.
-
-        private static readonly FastNoiseLite TerrainNoise =
-            CreateTerrainNoise();
-        private static readonly FastNoiseLite DensityNoise =
-            CreateDensityNoise();
-
-        private static FastNoiseLite CreateTerrainNoise()
-        {
-            var noise = new FastNoiseLite(2071);
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(5);
-            noise.SetFractalLacunarity(2.1f);
-            noise.SetFractalGain(0.5f);
-            noise.SetFractalWeightedStrength(0.35f);
-            noise.SetFrequency(0.016f);
-            noise.SetDomainWarpAmp(6f);
-            return noise;
-        }
-
-        private static FastNoiseLite CreateDensityNoise()
-        {
-            var noise = new FastNoiseLite(451);
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFractalType(FastNoiseLite.FractalType.FBm);
-            noise.SetFractalOctaves(3);
-            noise.SetFrequency(0.03f);
-            return noise;
-        }
-
-        private static float SmoothMask(float distance, float inner,
-            float outer)
-        {
-            // 0 inside inner radius, 1 beyond outer.
-            return SStep(inner, outer, distance);
-        }
-
-        /// <summary>Valley ground height at (x, z). Single
-        /// source for the terrain mesh, tree/rock/grass/
-        /// pickup placement and nav-graph valley nodes.</summary>
-        public static float TerrainHeight(float x, float z)
-        {
-            float hills = TerrainNoise.GetNoise(x, z) * 2.6f;
-            float detail = DensityNoise.GetNoise(x * 2.7f, z * 2.7f)
-                * 0.35f;
-            float h = hills + detail;
-            // Flatten gameplay areas.
-            float flat = 1f;
-            // Tunnel mouth + dirt path corridor (x ~1.5).
-            float pathDist = Mathf.Abs(x - 1.5f);
-            float pathMask = SmoothMask(pathDist, 3.2f, 9f);
-            if (z > -68f) flat = Mathf.Min(flat, pathMask);
-            // Workshop pad (16, -55).
-            flat = Mathf.Min(flat, SmoothMask(
-                Vector2.Distance(new Vector2(x, z),
-                    new Vector2(16f, -55f)), 8.5f, 15f));
-            // Landing beacon (0, -100).
-            flat = Mathf.Min(flat, SmoothMask(
-                Vector2.Distance(new Vector2(x, z),
-                    new Vector2(0f, -100f)), 6.5f, 13f));
-            // Tunnel mouth apron: meet the tunnel floor (y=0)
-            // seamlessly at z=-34.
-            flat *= Mathf.Clamp01((-z - 34f) / 10f);
-            h *= flat;
-            // Rise toward boundary ridges / far wall.
-            float edge = SStep(36f, 52f, Mathf.Abs(x));
-            h += edge * edge * 7f;
-            float far = SStep(-102f, -122f, z);
-            h += far * far * 6f;
-            return h;
-        }
-
-        /// <summary>Vegetation density 0..1 from noise, so
-        /// trees/grass cluster in groves and clearings
-        /// instead of uniform scatter.</summary>
-        private static float VegetationDensity(float x, float z)
-        {
-            return 0.5f + 0.5f * DensityNoise.GetNoise(x, z);
-        }
-
-        private void BuildTerrain(Transform w, Material grass,
-            Material dirt)
-        {
-            const float minX = -78f, maxX = 78f;
-            const float minZ = -132f, maxZ = -29f;
-            const int segX = 128, segZ = 96;
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-            for (int iz = 0; iz <= segZ; iz++)
-            for (int ix = 0; ix <= segX; ix++)
-            {
-                float x = Mathf.Lerp(minX, maxX, ix / (float)segX);
-                float z = Mathf.Lerp(minZ, maxZ, iz / (float)segZ);
-                verts.Add(new Vector3(x, TerrainHeight(x, z), z));
-                // World-unit UVs: texture tiling in Mat()
-                // then means repeats per ~14 m at scale 7.
-                uvs.Add(new Vector2(x * 0.07f, z * 0.07f));
-            }
-            for (int iz = 0; iz < segZ; iz++)
-            for (int ix = 0; ix < segX; ix++)
-            {
-                int a = iz * (segX + 1) + ix;
-                int b = a + 1;
-                int c = a + segX + 1;
-                int d = c + 1;
-                tris.Add(a); tris.Add(c); tris.Add(b);
-                tris.Add(b); tris.Add(c); tris.Add(d);
-            }
-            var mesh = new Mesh { name = "ValleyTerrain" };
-            mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
-            mesh.SetVertices(verts);
-            mesh.SetUVs(0, uvs);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
-            var go = new GameObject("ValleyTerrain");
-            go.transform.SetParent(w, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = grass;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            var col = go.AddComponent<MeshCollider>();
-            col.sharedMesh = mesh;
-            col.convex = false;
-
-            // Dirt path ribbon hugging the terrain: tunnel
-            // mouth -> valley -> beacon, with a spur feel via
-            // width taper. Sits 5 cm proud to avoid z-fight.
-            var pathVerts = new List<Vector3>();
-            var pathUvs = new List<Vector2>();
-            var pathTris = new List<int>();
-            const int pathSeg = 48;
-            for (int i = 0; i <= pathSeg; i++)
-            {
-                float t = i / (float)pathSeg;
-                float z = Mathf.Lerp(-33f, -98f, t);
-                float cx = 1.5f + Mathf.Sin(t * 5.2f) * 1.1f;
-                float half = Mathf.Lerp(2.6f, 1.9f, t);
-                pathVerts.Add(new Vector3(cx - half,
-                    TerrainHeight(cx - half, z) + 0.05f, z));
-                pathVerts.Add(new Vector3(cx + half,
-                    TerrainHeight(cx + half, z) + 0.05f, z));
-                pathUvs.Add(new Vector2(0f, t * 22f));
-                pathUvs.Add(new Vector2(1f, t * 22f));
-                if (i < pathSeg)
-                {
-                    int a = i * 2;
-                    pathTris.Add(a); pathTris.Add(a + 2);
-                    pathTris.Add(a + 1);
-                    pathTris.Add(a + 1); pathTris.Add(a + 2);
-                    pathTris.Add(a + 3);
-                }
-            }
-            var pathMesh = new Mesh { name = "DirtPath" };
-            pathMesh.SetVertices(pathVerts);
-            pathMesh.SetUVs(0, pathUvs);
-            pathMesh.SetTriangles(pathTris, 0);
-            pathMesh.RecalculateNormals();
-            pathMesh.RecalculateTangents();
-            pathMesh.RecalculateBounds();
-            var pathGo = new GameObject("DirtPath");
-            pathGo.transform.SetParent(w, false);
-            pathGo.AddComponent<MeshFilter>().sharedMesh = pathMesh;
-            var pathRenderer = pathGo.AddComponent<MeshRenderer>();
-            pathRenderer.sharedMaterial = dirt;
-            pathRenderer.shadowCastingMode = ShadowCastingMode.Off;
-        }
-
-        /// <summary>FastNoise-displaced mountain cone (ridged
-        /// fractal radial displacement, flat-shaded) replacing
-        /// the smooth backdrop cones.</summary>
-        private GameObject Mountain(Transform w, Vector3 pos,
-            float radius, float height, Material mat, float seed)
-        {
-            const int seg = 28, rings = 7;
-            var noise = new FastNoiseLite((int)(seed * 100f));
-            noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
-            noise.SetFractalType(FastNoiseLite.FractalType.Ridged);
-            noise.SetFractalOctaves(4);
-            noise.SetFrequency(0.9f);
-            var verts = new List<Vector3>();
-            var uvs = new List<Vector2>();
-            var tris = new List<int>();
-            for (int ring = 0; ring <= rings; ring++)
-            {
-                float t = ring / (float)rings; // 0 base, 1 peak
-                float y = -0.5f + t;
-                float r = 0.5f * (1f - t * 0.96f);
-                for (int i = 0; i <= seg; i++)
-                {
-                    float a = i / (float)seg * Mathf.PI * 2f;
-                    float n = noise.GetNoise(
-                        Mathf.Cos(a) * 1.6f + seed,
-                        Mathf.Sin(a) * 1.6f + t * 2.2f);
-                    float rr = r * (1f + n * 0.38f * (1f - t * 0.5f));
-                    verts.Add(new Vector3(
-                        Mathf.Cos(a) * rr, y, Mathf.Sin(a) * rr));
-                    uvs.Add(new Vector2(i / (float)seg * 4f, t * 2f));
-                }
-            }
-            for (int ring = 0; ring < rings; ring++)
-            for (int i = 0; i < seg; i++)
-            {
-                int a = ring * (seg + 1) + i;
-                int b = a + 1;
-                int c = a + seg + 1;
-                int d = c + 1;
-                tris.Add(a); tris.Add(b); tris.Add(c);
-                tris.Add(b); tris.Add(d); tris.Add(c);
-            }
-            // Flat-shade: unshare vertices.
-            var flatVerts = new List<Vector3>();
-            var flatUvs = new List<Vector2>();
-            var flatTris = new List<int>();
-            for (int i = 0; i < tris.Count; i++)
-            {
-                flatTris.Add(flatVerts.Count);
-                flatVerts.Add(verts[tris[i]]);
-                flatUvs.Add(uvs[tris[i]]);
-            }
-            var mesh = new Mesh { name = "Mountain" };
-            mesh.SetVertices(flatVerts);
-            mesh.SetUVs(0, flatUvs);
-            mesh.SetTriangles(flatTris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateTangents();
-            mesh.RecalculateBounds();
-            var go = new GameObject("Mountain");
-            go.transform.SetParent(w, false);
-            go.transform.localPosition = pos;
-            go.transform.localScale = new Vector3(
-                radius * 2f, height, radius * 2f);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = mat;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            return go;
-        }
-
         private void BuildTunnelAndOutside()
         {
             Transform w = _world;
@@ -3117,11 +2587,10 @@ namespace IronManGame
                 Box(w, p, Vector3.one * 1.2f, crate, true,
                     new Vector3(0f, Random.Range(-11f, 11f), 0f));
 
-            // Outside: FastNoise terrain + mountain face +
-            // boundary ridges (v0.1.21, was flat grass box).
-            Material grass = Mat(new Color(0.34f, 0.48f, 0.24f), 1f, 0f, 0f, "grass");
-            Material dirt = Mat(new Color(0.48f, 0.38f, 0.27f), 1f, 0f, 0f, "dirt");
-            BuildTerrain(w, grass, dirt);
+            // Outside ground + mountain face + boundary ridges.
+            Material grass = Mat(new Color(0.30f, 0.45f, 0.22f), 1f, 0f, 0f, "floor");
+            Box(w, new Vector3(0f, -0.55f, -72f), new Vector3(150f, 1f, 84f),
+                grass, true);
             Box(w, new Vector3(-26f, 7f, -34.5f), new Vector3(44f, 16f, 3f), rock, true);
             Box(w, new Vector3(26f, 7f, -34.5f), new Vector3(44f, 16f, 3f), rock, true);
             Box(w, new Vector3(0f, 12.5f, -34.5f), new Vector3(10f, 7f, 3f), rock, true);
@@ -3135,7 +2604,9 @@ namespace IronManGame
             Box(w, new Vector3(-46f, 15f, -72f), new Vector3(2f, 34f, 84f), rockDark, true);
             Box(w, new Vector3(46f, 15f, -72f), new Vector3(2f, 34f, 84f), rockDark, true);
             Box(w, new Vector3(0f, 15f, -112f), new Vector3(94f, 34f, 2f), rockDark, true);
-            // Dirt path ribbon is part of BuildTerrain.
+            // Dirt path from the tunnel mouth.
+            Box(w, new Vector3(2f, 0.03f, -48f), new Vector3(5f, 0.06f, 30f),
+                Mat(new Color(0.45f, 0.36f, 0.26f), 1f, 0f, 0f, "floor"));
 
             // Distant mountains + clouds.
             Material mtn = Mat(new Color(0.42f, 0.47f, 0.55f), 1f, 0f, 0f, "rock");
@@ -3148,13 +2619,13 @@ namespace IronManGame
             })
             {
                 float h = Random.Range(34f, 52f);
-                // Backdrop only: never cast (far outside shadow
-                // range). v0.1.21 ridged-FastNoise displaced.
-                Mountain(w, mp + Vector3.up * (h * 0.5f - 2f),
-                    h * 0.62f, h, mtn, mp.x * 0.13f + mp.z * 0.07f);
-                Mountain(w, mp + Vector3.up * (h * 0.88f - 2f),
-                    h * 0.17f, h * 0.27f, snow,
-                    mp.x * 0.13f + mp.z * 0.07f + 5f);
+                // Backdrop only: never cast (far outside shadow range).
+                Cone(w, mp + Vector3.up * (h * 0.5f), h * 0.62f, h, mtn,
+                    pointDown: false).GetComponent<Renderer>()
+                    .shadowCastingMode = ShadowCastingMode.Off;
+                Cone(w, mp + Vector3.up * (h * 0.88f), h * 0.16f, h * 0.26f,
+                    snow, pointDown: false).GetComponent<Renderer>()
+                    .shadowCastingMode = ShadowCastingMode.Off;
             }
             Material cloudMat = Mat(new Color(0.96f, 0.97f, 1f), 1f);
             for (int i = 0; i < 9; i++)
@@ -3181,17 +2652,12 @@ namespace IronManGame
             Material trunk = Mat(new Color(0.36f, 0.26f, 0.18f), 1f, 0f, 0f, "wood");
             Material pine = Mat(new Color(0.16f, 0.34f, 0.18f), 1f, 0f, 0f, "rock");
             Material pine2 = Mat(new Color(0.20f, 0.42f, 0.20f), 1f, 0f, 0f, "rock");
-            for (int i = 0; i < 140; i++)
+            for (int i = 0; i < 52; i++)
             {
                 var p = new Vector3(Random.Range(-43f, 43f), 0f,
                     Random.Range(-108f, -38f));
                 if (Vector3.Distance(p, new Vector3(16f, 0f, -54f)) < 11f) continue;
-                if (Mathf.Abs(p.x - 1.5f) < 4.5f && p.z > -68f) continue; // path
-                if (Vector3.Distance(p, new Vector3(0f, 0f, -100f)) < 8f) continue;
-                // FastNoise grove density: cluster, don't scatter.
-                if (Random.value > VegetationDensity(p.x, p.z) * 1.15f)
-                    continue;
-                p.y = TerrainHeight(p.x, p.z) - 0.15f;
+                if (Mathf.Abs(p.x) < 4f && p.z > -64f) continue; // path
                 float h = Random.Range(4.5f, 7.5f);
                 Cylinder(w, p + Vector3.up * (h * 0.22f), 0.22f, h * 0.45f, trunk);
                 Cone(w, p + Vector3.up * (h * 0.55f), h * 0.30f, h * 0.62f,
@@ -3205,34 +2671,18 @@ namespace IronManGame
                 col.radius = 0.4f;
                 col.height = 4f;
             }
-            for (int i = 0; i < 40; i++)
-            {
-                float bx = Random.Range(-42f, 42f);
-                float bz = Random.Range(-106f, -38f);
-                if (Mathf.Abs(bx - 1.5f) < 3.5f && bz > -68f) continue;
-                Rock(w, new Vector3(bx,
-                    TerrainHeight(bx, bz) + 0.15f, bz),
-                    Random.Range(0.4f, 1.5f),
-                    i % 2 == 0 ? rock : rockDark, 0.75f,
-                    castShadow: true);
-            }
-            for (int i = 0; i < 900; i++)
-            {
-                float gx = Random.Range(-44f, 44f);
-                float gz = Random.Range(-110f, -36f);
-                if (Random.value > VegetationDensity(gx, gz))
-                    continue;
-                // Grass tufts receive but don't cast (hundreds
-                // of tiny casters = shadow noise + wasted map
-                // renders). F2 Low hides every other tuft.
-                GameObject tuft = Cone(w, new Vector3(gx,
-                    TerrainHeight(gx, gz) + 0.20f, gz), 0.17f,
-                    Random.Range(0.35f, 0.70f),
-                    i % 2 == 0 ? pine : pine2, pointDown: false);
-                tuft.GetComponent<Renderer>().shadowCastingMode =
+            for (int i = 0; i < 34; i++)
+                Rock(w, new Vector3(Random.Range(-42f, 42f), 0.25f,
+                    Random.Range(-106f, -38f)), Random.Range(0.4f, 1.5f),
+                    i % 2 == 0 ? rock : rockDark, 0.75f, castShadow: true);
+            for (int i = 0; i < 220; i++)
+                // Grass tufts receive but don't cast (220 tiny
+                // casters = shadow noise + wasted map renders).
+                Cone(w, new Vector3(Random.Range(-44f, 44f), 0.22f,
+                    Random.Range(-110f, -36f)), 0.16f, Random.Range(0.35f, 0.65f),
+                    i % 2 == 0 ? pine : pine2, pointDown: false)
+                    .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off;
-                _grassTufts.Add(tuft);
-            }
         }
 
         private void BuildWorkshop()
@@ -3307,11 +2757,6 @@ namespace IronManGame
 
         private void AddPickup(string kind, Vector3 pos)
         {
-            // v0.1.21: valley pickups ride the FastNoise
-            // terrain instead of the old flat y=0 ground.
-            if (pos.z < -34f)
-                pos.y = TerrainHeight(pos.x, pos.z)
-                    + (kind == "core" ? 1.6f : 0.9f);
             var node = new GameObject("Pickup_" + kind);
             node.transform.SetParent(_world, false);
             node.transform.position = pos;
