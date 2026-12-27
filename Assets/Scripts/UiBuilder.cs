@@ -30,6 +30,7 @@ namespace IronManGame
         private Text _promptLabel;
         private Text _hintLabel;
         private float _hintTimer;
+        private Text _debugLabel;
         private Image _damageFlash;
         private Image _whiteFlash;
         private string _promptCache = "<none>";
@@ -136,6 +137,9 @@ namespace IronManGame
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
             image.color = new Color(0.02f, 0.03f, 0.05f, dim);
+            // v0.1.26: full-screen panels must never eat clicks
+            // (buttons are children with their own raycast).
+            image.raycastTarget = false;
             Rect(go, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
                 new Vector2(0.5f, 0.5f));
             return go;
@@ -152,6 +156,20 @@ namespace IronManGame
                 var eventGo = new GameObject("EventSystem");
                 eventGo.AddComponent<EventSystem>();
                 eventGo.AddComponent<StandaloneInputModule>();
+            }
+            else
+            {
+                // v0.1.26: a scene/template EventSystem may carry
+                // InputSystemUIInputModule, which ignores legacy
+                // input and can leave buttons dead under Both.
+                // Force the legacy module, disable any other.
+                GameObject eventGo = EventSystem.current.gameObject;
+                foreach (BaseInputModule module
+                    in eventGo.GetComponents<BaseInputModule>())
+                    if (!(module is StandaloneInputModule))
+                        module.enabled = false;
+                if (eventGo.GetComponent<StandaloneInputModule>() == null)
+                    eventGo.AddComponent<StandaloneInputModule>();
             }
 
             var canvasGo = new GameObject("Canvas", typeof(RectTransform));
@@ -181,6 +199,13 @@ namespace IronManGame
             _hintLabel = MakeText(c, "", 21, new Vector2(0.5f, 0f),
                 new Vector2(0f, 132f), new Vector2(1000f, 34f),
                 color: new Color(0.85f, 0.92f, 1f));
+            // v0.1.26 tiny debug line (state/version/lock) so
+            // Tucker can report exactly where the game thinks
+            // it is. Top-right, small, never blocks clicks.
+            _debugLabel = MakeText(c, "", 14, new Vector2(1f, 1f),
+                new Vector2(-16f, -16f), new Vector2(520f, 22f),
+                TextAnchor.MiddleRight,
+                color: new Color(0.75f, 0.85f, 1f, 0.75f));
 
             // Title screen: centered, clean (v0.1.10 layout).
             _titleScreen = MakeScreen(c, "TitleScreen", 0.42f);
@@ -299,11 +324,13 @@ namespace IronManGame
             bg.transform.SetParent(parent, false);
             var bgImage = bg.AddComponent<Image>();
             bgImage.color = new Color(0.05f, 0.07f, 0.10f, 0.75f);
+            bgImage.raycastTarget = false;
             Rect(bg, Vector2.zero, Vector2.zero, pos, new Vector2(280f, 16f),
                 new Vector2(0f, 0.5f));
             var fillGo = new GameObject("Fill", typeof(RectTransform));
             fillGo.transform.SetParent(bg.transform, false);
             var fill = fillGo.AddComponent<Image>();
+            fill.raycastTarget = false;
             fill.color = fillColor;
             fill.type = Image.Type.Filled;
             fill.fillMethod = Image.FillMethod.Horizontal;
@@ -331,6 +358,18 @@ namespace IronManGame
             _winScreen.SetActive(_state == State.Win);
             _controlsPanel.SetActive(false);
             RefreshHudVisibility();
+            RefreshDebugLine();
+        }
+
+        private void RefreshDebugLine()
+        {
+            if (_debugLabel == null) return;
+            _debugLabel.text = "v" + Version + " - " + _state
+                + (_state == State.Playing
+                    ? (Cursor.lockState == CursorLockMode.Locked
+                        ? " - mouse locked"
+                        : " - click game to lock mouse")
+                    : "");
         }
 
         private void RefreshHudVisibility()

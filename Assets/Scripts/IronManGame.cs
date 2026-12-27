@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.25) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.26) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.25";
+        public const string Version = "0.1.26";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -40,6 +40,11 @@ namespace IronManGame
         private float _bobTime;
         private float _stepTimer;
         private float _shake;
+        // v0.1.26 movement hotfix: mouse-position look fallback
+        // state + debug-line refresh timer.
+        private Vector3 _lastMousePos;
+        private bool _mousePosInit;
+        private float _debugTimer;
         private bool _wasFlying;
         private float _blastCooldown;
         private float _unibeamCharge;
@@ -196,22 +201,49 @@ namespace IronManGame
             Cursor.lockState = menu ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = menu;
             Time.timeScale = state == State.Paused ? 0f : 1f;
+            _mousePosInit = false;
             RefreshScreens();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            // v0.1.26: alt-tabbing back into the editor during
+            // play re-locks instead of leaving mouse-look dead.
+            if (focused && _state == State.Playing)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                _mousePosInit = false;
+            }
         }
 
         // ------------------------------------------------------------ input
 
+        // v0.1.26: GetAxisRaw THROWS ArgumentException when an
+        // axis is missing from the local InputManager.asset
+        // (the updater skip-lists that file, so a stale/default
+        // copy can lack the Pad* axes). The throw aborted
+        // Update() inside UpdateLook every frame, before
+        // UpdateMovement ever ran: cave rendered, objective
+        // showed, WASD/mouse dead. Never let an axis kill the
+        // frame again.
+        private static float SafeAxis(string name)
+        {
+            try { return Input.GetAxisRaw(name); }
+            catch (System.ArgumentException) { return 0f; }
+        }
+
         private bool FireHeld()
         {
             return Input.GetMouseButton(0)
-                || Input.GetAxisRaw("PadFire") > 0.35f
+                || SafeAxis("PadFire") > 0.35f
                 || Input.GetKey(KeyCode.JoystickButton5); // RB fallback
         }
 
         private bool FlyHeld()
         {
             return Input.GetKey(KeyCode.Space)
-                || Input.GetAxisRaw("PadFly") > 0.35f
+                || SafeAxis("PadFly") > 0.35f
                 || Input.GetKey(KeyCode.JoystickButton0); // A: tap jump, hold fly
         }
 
@@ -244,6 +276,8 @@ namespace IronManGame
             else if (_state == State.Paused)
             {
                 if (Input.GetKeyDown(KeyCode.Escape)
+                    || Input.GetKeyDown(KeyCode.Return)
+                    || Input.GetKeyDown(KeyCode.KeypadEnter)
                     || Input.GetKeyDown(KeyCode.JoystickButton7)
                     || Input.GetKeyDown(KeyCode.JoystickButton1)) // B
                     SetState(State.Playing);
@@ -254,6 +288,8 @@ namespace IronManGame
                 // controller, not just a mouse click on the button.
                 if (Input.GetKeyDown(KeyCode.Return)
                     || Input.GetKeyDown(KeyCode.KeypadEnter)
+                    || Input.GetKeyDown(KeyCode.Space)
+                    || Input.GetKeyDown(KeyCode.JoystickButton7) // Start
                     || Input.GetKeyDown(KeyCode.JoystickButton0)) // A
                     OnStart();
             }
@@ -272,11 +308,30 @@ namespace IronManGame
                 _pitch = -4f;
                 ApplyLook();
             }
+            _debugTimer -= Time.unscaledDeltaTime;
+            if (_debugTimer <= 0f)
+            {
+                _debugTimer = 0.25f;
+                RefreshDebugLine();
+            }
             if (_state != State.Playing)
             {
                 UpdateAmbientFx(0f);
                 return;
             }
+
+            // v0.1.26: click in the Game view re-locks the
+            // cursor (editor focus loss / Esc unlock left it
+            // free with no way back), and a stray timeScale 0
+            // can never freeze Playing.
+            if (Input.GetMouseButtonDown(0)
+                && Cursor.lockState != CursorLockMode.Locked)
+            {
+                Cursor.lockState = CursorLockMode.Locked;
+                Cursor.visible = false;
+                _mousePosInit = false; // avoid look jump
+            }
+            if (Time.timeScale == 0f) Time.timeScale = 1f;
 
             float dt = Time.deltaTime;
             _elapsed += dt;
@@ -306,19 +361,44 @@ namespace IronManGame
 
         private void UpdateLook(float dt)
         {
-            _yaw += Input.GetAxisRaw("Mouse X") * 2.2f;
-            _pitch -= Input.GetAxisRaw("Mouse Y") * 2.2f;
+            float mx = SafeAxis("Mouse X");
+            float my = SafeAxis("Mouse Y");
+            _yaw += mx * 2.2f;
+            _pitch -= my * 2.2f;
+            // v0.1.26 fallback: if the Mouse axes read zero
+            // (missing/dead in InputManager), derive look from
+            // raw mouse-position movement instead.
+            Vector3 mousePos = Input.mousePosition;
+            if (_mousePosInit && mx == 0f && my == 0f)
+            {
+                Vector3 delta = mousePos - _lastMousePos;
+                // Ignore teleports (cursor lock recentring).
+                if (delta.sqrMagnitude < 40000f)
+                {
+                    _yaw += delta.x * 0.12f;
+                    _pitch -= delta.y * 0.12f;
+                }
+            }
+            _lastMousePos = mousePos;
+            _mousePosInit = true;
             // Right stick (ROG Ally / Xbox pad).
-            _yaw += Input.GetAxisRaw("PadLookX") * 150f * dt;
-            _pitch += Input.GetAxisRaw("PadLookY") * 110f * dt;
+            _yaw += SafeAxis("PadLookX") * 150f * dt;
+            _pitch += SafeAxis("PadLookY") * 110f * dt;
             _pitch = Mathf.Clamp(_pitch, -85f, 85f);
             ApplyLook();
         }
 
         private void UpdateMovement(float dt)
         {
-            float ix = Input.GetAxisRaw("Horizontal") + Input.GetAxisRaw("PadMoveX");
-            float iz = Input.GetAxisRaw("Vertical") - Input.GetAxisRaw("PadMoveY");
+            // v0.1.26: direct WASD/arrows first-class, axes
+            // additive -- dead/missing axes can no longer
+            // freeze the player.
+            float ix = SafeAxis("Horizontal") + SafeAxis("PadMoveX");
+            float iz = SafeAxis("Vertical") - SafeAxis("PadMoveY");
+            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) ix -= 1f;
+            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) ix += 1f;
+            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) iz -= 1f;
+            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) iz += 1f;
             var wishLocal = new Vector3(
                 Mathf.Clamp(ix, -1f, 1f), 0f, Mathf.Clamp(iz, -1f, 1f));
             if (wishLocal.magnitude > 1f) wishLocal.Normalize();
@@ -1078,12 +1158,17 @@ namespace IronManGame
             _yaw = 180f;
             _pitch = 0f;
             ApplyLook();
+            if (_controller != null) _controller.enabled = true;
             SetState(State.Playing);
             ShowHint("Collect 3 power cells, then use the cave workbench [E].", 5f);
             UpdateObjective();
         }
 
-        private void OnResume() { SetState(State.Playing); }
+        private void OnResume()
+        {
+            if (_controller != null) _controller.enabled = true;
+            SetState(State.Playing);
+        }
 
         private void OnRestart()
         {

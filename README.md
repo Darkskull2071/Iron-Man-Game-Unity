@@ -1,4 +1,8 @@
-# Iron Man Game — Unity Port v0.1.25
+# Iron Man Game — Unity Port v0.1.26
+
+## v0.1.26
+
+Hotfix: movement input — cave rendered and objective showed but WASD/mouse were dead in-game. All legacy axis reads now go through a SafeAxis wrapper (a missing axis in the local InputManager threw every frame inside UpdateLook, aborting Update before movement ran); WASD/arrows read directly as fallback; mouse-look falls back to mouse-position delta; click/focus re-locks the cursor during play; full-screen UI panels no longer eat clicks; EventSystem forced to the legacy StandaloneInputModule; tiny state/version debug line top-right.
 
 ## v0.1.25
 
