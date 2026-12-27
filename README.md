@@ -1,4 +1,20 @@
-# Iron Man Game — Unity Port v0.1.17
+# Iron Man Game — Unity Port v0.1.18
+
+## v0.1.18 — 10x10 cave, lamp tunnel to the outside
+
+- Blender cave shrunk again to a 10x10 m chamber, ~4.9 m vault,
+  dark faceted rock, workshop packed into the NW corner
+  (bench, suit frame, brick forge + anvil, beam frame lamps),
+  suit stands NE, cot/generator/storage compact, spawn
+  (0,0.1,4.2), bench (-2.9,-4.15).
+- Tunnel (z -5..-12.6, ~3.2 m wide, ~3.4 m tall) lined with
+  hanging lamps + wall sconces guiding out to daylight: it
+  opens onto an outside ledge with the escape pad at z=-14.6
+  under open sky (bounded vista, no open world). Turrets,
+  pickups and triggers rescaled; skylight shaft kept subtle.
+- Stacked olive/grey military crates stencilled
+  "STARK INDUSTRIES" (procedural texture, fan homage) in east
+  storage, plus an open crate of scrap by the workshop.
 
 ## v0.1.17 — small dark cave, workshop in corner
 

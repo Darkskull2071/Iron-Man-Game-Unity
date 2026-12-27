@@ -39,7 +39,7 @@ namespace IronManGame
         private static readonly Vector3 ShaftAuthoredDir =
             new Vector3(0.355f, -0.743f, -0.567f).normalized;
         private static readonly Vector3 CrackTop =
-            new Vector3(-0.62f, 7.3f, 4.25f);
+            new Vector3(-0.28f, 4.85f, 2.24f);
 
         private float _dayHour = DayStartHour;
         private Material _skyMat;      // null = fallback sky

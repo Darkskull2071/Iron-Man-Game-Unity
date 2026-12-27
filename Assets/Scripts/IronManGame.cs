@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.17";
+        public const string Version = "0.1.18";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -36,7 +36,7 @@ namespace IronManGame
         private float _energy = 100f;
         private float _elapsed;
         private float _lastDamageTime = -99f;
-        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 7.5f);
+        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 4.2f);
         private float _bobTime;
         private float _stepTimer;
         private float _shake;
@@ -74,7 +74,7 @@ namespace IronManGame
             { "cell", 0 }, { "scrap", 0 }, { "fuel", 0 }, { "core", 0 }
         };
         private bool _escaped;
-        private static readonly Vector3 CaveBenchPos = new Vector3(-5.5f, 1f, -6.5f);
+        private static readonly Vector3 CaveBenchPos = new Vector3(-2.9f, 1f, -4.15f);
 
         // ------------------------------------------------------------ world
         private class Pickup
@@ -546,7 +546,7 @@ namespace IronManGame
                         Random.Range(0.85f, 1.05f), -13f);
                 }
                 if (Vector3.Distance(_player.transform.position,
-                        new Vector3(-9.6f, 1.6f, -6.8f)) < 10f)
+                        new Vector3(-4.0f, 1.6f, -1.9f)) < 10f)
                 {
                     _crackleTimer -= dt;
                     if (_crackleTimer <= 0f)
@@ -614,10 +614,10 @@ namespace IronManGame
             // Escape = reach the tunnel-end pad in Mark I
             // (v0.1.13: no open world beyond it).
             if (!_escaped && _stage >= 6 && _stage < 8
-                && _player.transform.position.z < -20.5f)
+                && _player.transform.position.z < -13.9f)
             {
                 _escaped = true;
-                _checkpoint = new Vector3(0f, 0.2f, 7.5f);
+                _checkpoint = new Vector3(0f, 0.2f, 4.2f);
                 _stage = 8;
                 FlashWhite(0.85f);
                 _audio.Play("win", 1f, -4f);
@@ -625,7 +625,7 @@ namespace IronManGame
                 UpdateObjective();
             }
             // Finale: Mark III built, reach the tunnel-end pad.
-            if (_stage == 10 && _player.transform.position.z < -20.5f)
+            if (_stage == 10 && _player.transform.position.z < -13.9f)
                 Win();
         }
 
@@ -867,7 +867,7 @@ namespace IronManGame
             Vector3 dir = AimDir();
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 3f, -19.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 2f, -5f) - origin;
                 if (toDoor.magnitude < 11f
                     && Vector3.Dot(dir, toDoor.normalized) > 0.86f)
                 {
@@ -935,7 +935,7 @@ namespace IronManGame
             float damage = 90f * charge + 30f;
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 3f, -19.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 2f, -5f) - origin;
                 if (Vector3.Dot(dir, toDoor.normalized) > 0.92f)
                     DamageDoor(damage);
             }
@@ -961,7 +961,7 @@ namespace IronManGame
                 bool dead = p.Life <= 0f || pos.y < 0.05f;
                 if (!dead && !_doorOpen && Mathf.Abs(pos.x) < 2.1f
                     && pos.y > 0f && pos.y < 4.3f
-                    && Mathf.Abs(pos.z + 19.5f) < 0.6f)
+                    && Mathf.Abs(pos.z + 5f) < 0.6f)
                 {
                     DamageDoor(p.Damage);
                     dead = true;
