@@ -275,14 +275,23 @@ Shader "IronMan/PostFX"
 
             float3 OcclusionSample(float2 uv)
             {
-                float3 c = tex2D(_MainTex, uv).rgb;
+                // 4-tap average kills the dotted-circle
+                // artifacts small bright bulbs used to stamp
+                // into the ray mask (v0.1.13).
+                float2 d = _TexelSize.xy * 1.5;
+                float3 c = tex2D(_MainTex, uv + d * float2(-1, -1)).rgb
+                    + tex2D(_MainTex, uv + d * float2( 1, -1)).rgb
+                    + tex2D(_MainTex, uv + d * float2(-1,  1)).rgb
+                    + tex2D(_MainTex, uv + d * float2( 1,  1)).rgb;
+                c *= 0.25;
                 float lum = Luminance(c);
-                // Sky through the crack and the sun disc pass;
-                // cave rock, floor and props occlude. Threshold
-                // sits above lamp/fire glow so only daylight
-                // sources streak.
-                float mask = smoothstep(0.55, 1.25, lum);
-                return min(c, 1.5) * mask;
+                // Only real daylight passes: sky/sun through
+                // the crack is far brighter than any lamp,
+                // sconce bulb, forge or reactor glow, so the
+                // threshold sits above all of them and lamps
+                // no longer streak dotted halos.
+                float mask = smoothstep(2.0, 3.4, lum);
+                return min(c, 2.5) * mask;
             }
 
             fixed4 fragShafts(v2f i) : SV_Target

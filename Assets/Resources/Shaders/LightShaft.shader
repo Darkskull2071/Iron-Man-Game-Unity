@@ -68,15 +68,15 @@ Shader "IronMan/LightShaft"
                     _WorldSpaceCameraPos - i.worldPos);
                 float facing = abs(dot(
                     normalize(i.worldNormal), viewDir));
-                float edge = pow(facing, 1.6);
+                float edge = pow(facing, 2.4);
 
                 // Length fade: strongest near the crack, dissolving
                 // into the floor patch; tiny fade at the very top
                 // so it meets the sky plug without a hard rim.
                 float along = i.uv.y;
-                float lengthFade = smoothstep(0.0, 0.38, along)
-                    * (0.45 + 0.55 * along)
-                    * (1.0 - 0.35 * smoothstep(0.92, 1.0, along));
+                float lengthFade = smoothstep(0.0, 0.55, along)
+                    * (0.35 + 0.65 * along)
+                    * (1.0 - 0.55 * smoothstep(0.85, 1.0, along));
 
                 // Slow crepuscular streaks around the shaft,
                 // drifting gently downward. Subtle by design.

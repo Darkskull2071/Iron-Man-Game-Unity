@@ -185,9 +185,10 @@ namespace IronManGame
                         _material.SetColor("_SunColor", SunTint);
                         // x samples, y density, z decay,
                         // w exposure (modest: added pre-ACES).
+                        // v0.1.13: shorter, softer rays.
                         _material.SetVector("_ShaftParams",
-                            new Vector4(ShaftSamples, 0.9f,
-                                0.96f, 0.5f));
+                            new Vector4(ShaftSamples, 0.82f,
+                                0.955f, 0.42f));
                         SetTexelSize(src);
                         Graphics.Blit(src, shaft, _material, 4);
                     }

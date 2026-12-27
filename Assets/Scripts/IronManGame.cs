@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.12) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.13) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.12";
+        public const string Version = "0.1.13";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -73,10 +73,8 @@ namespace IronManGame
         {
             { "cell", 0 }, { "scrap", 0 }, { "fuel", 0 }, { "core", 0 }
         };
-        private int _ringsDone;
         private bool _escaped;
         private static readonly Vector3 CaveBenchPos = new Vector3(-6.5f, 1f, -9.4f);
-        private static readonly Vector3 ShopBenchPos = new Vector3(16f, 1f, -55f);
 
         // ------------------------------------------------------------ world
         private class Pickup
@@ -86,6 +84,7 @@ namespace IronManGame
             public bool Taken;
             public float BaseY;
             public float Phase;
+            public Light Light;
         }
         private class Turret
         {
@@ -104,18 +103,29 @@ namespace IronManGame
             public float Life;
             public float Damage;
         }
-        private class Ring
-        {
-            public GameObject Node;
-            public Renderer Renderer;
-            public Vector3 Pos;
-            public bool Done;
-        }
         private readonly List<Pickup> _pickups = new List<Pickup>();
         private readonly List<Turret> _turrets = new List<Turret>();
         private readonly List<Projectile> _projectiles = new List<Projectile>();
-        private readonly List<Ring> _rings = new List<Ring>();
-        private readonly List<GameObject> _clouds = new List<GameObject>();
+        // Procedural fixture lights (v0.1.13): torches/sconces,
+        // hanging lamps, forge-adjacent machinery, generator,
+        // workbench monitors, crystals, tunnel pad. Shadowless,
+        // flicker/pulse per fixture, distance-culled in
+        // UpdateAmbientFx so the Ally only pays for nearby ones.
+        private class ProcLight
+        {
+            public Light Light;
+            public float Base;
+            public float Flicker;
+            public float Phase;
+            public float CullDist;
+        }
+        private readonly List<ProcLight> _procLights =
+            new List<ProcLight>();
+        private float _buildFxT;
+        private float _machineryTimer = 7f;
+        // Opening sequence (v0.1.13): -1 = inactive.
+        private float _introT = -1f;
+        private int _introStage;
         private readonly List<Light> _tunnelLamps = new List<Light>();
         // Cave/tunnel wall sconces (v0.1.8): flickered in
         // UpdateAmbientFx, half disabled on F2 Low.
@@ -161,11 +171,10 @@ namespace IronManGame
             BuildEnvironment();
             BuildPlayer();
             BuildCave();
-            BuildTunnelAndOutside();
-            BuildWorkshop();
+            BuildTunnel();
+            BuildSuitStands();
             BuildPickups();
             BuildTurrets();
-            BuildRingsAndBeacon();
             BuildUi();
             ApplyQuality();
             UpdateDayNight(0f); // title screen at 10:00 sharp
@@ -210,6 +219,15 @@ namespace IronManGame
         {
             if (_state == State.Playing)
             {
+                if (_introT >= 0f)
+                {
+                    // Opening: only pause works; any other key
+                    // skips the sequence (UpdateIntro).
+                    if (Input.GetKeyDown(KeyCode.Escape)
+                        || Input.GetKeyDown(KeyCode.JoystickButton7))
+                        SetState(State.Paused);
+                    return;
+                }
                 if (Input.GetKeyDown(KeyCode.Escape)
                     || Input.GetKeyDown(KeyCode.JoystickButton7)) // Start
                     SetState(State.Paused);
@@ -264,6 +282,13 @@ namespace IronManGame
             }
 
             float dt = Time.deltaTime;
+            if (_introT >= 0f)
+            {
+                UpdateIntro(dt);
+                UpdateAmbientFx(dt);
+                RefreshHud();
+                return;
+            }
             _elapsed += dt;
             _hintCooldown = Mathf.Max(0f, _hintCooldown - dt);
             _blastCooldown = Mathf.Max(0f, _blastCooldown - dt);
@@ -413,9 +438,35 @@ namespace IronManGame
             // pools overlap walls/floor): gentle per-light
             // flicker, phase-offset so they never pulse in unison.
             for (int i = 0; i < _wallLights.Count; i++)
+            {
                 _wallLights[i].intensity = 1.70f
                     + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
                     + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
+                // Distance cull (v0.1.13) + F2 Low half.
+                float wd = Vector3.Distance(
+                    _player.transform.position,
+                    _wallLights[i].transform.position);
+                _wallLights[i].enabled = wd < 27f
+                    && (_qualityLevel > 0 || i % 2 == 0);
+            }
+            // Procedural fixture lights: per-fixture flicker,
+            // distance-culled (tighter on Low).
+            float cullScale = _qualityLevel == 0 ? 0.7f : 1f;
+            foreach (ProcLight pl in _procLights)
+            {
+                if (pl.Light == null) continue;
+                float pd = Vector3.Distance(
+                    _player.transform.position,
+                    pl.Light.transform.position);
+                pl.Light.enabled = pd < pl.CullDist * cullScale;
+                if (!pl.Light.enabled) continue;
+                pl.Light.intensity = pl.Base * (1f
+                    + Mathf.Sin(Time.time * 8.3f + pl.Phase)
+                        * pl.Flicker
+                    + Mathf.Sin(Time.time * 21f + pl.Phase * 2.7f)
+                        * pl.Flicker * 0.45f);
+            }
+            UpdateBuildFx();
             // Pickup bob/spin (also behind the title screen).
             foreach (Pickup p in _pickups)
             {
@@ -426,9 +477,10 @@ namespace IronManGame
                 Vector3 pos = p.Node.transform.position;
                 pos.y = p.BaseY + Mathf.Sin(Time.time * 3f + p.Phase) * 0.12f;
                 p.Node.transform.position = pos;
+                if (p.Light != null)
+                    p.Light.enabled = Vector3.Distance(
+                        _player.transform.position, pos) < 13f;
             }
-            foreach (Ring r in _rings)
-                if (!r.Done) r.Node.transform.Rotate(0f, 0f, 40f * Time.deltaTime);
             if (_beamTimer > 0f)
             {
                 _beamTimer -= Time.deltaTime;
@@ -450,16 +502,6 @@ namespace IronManGame
                 _door.transform.position = dp;
                 _door.transform.rotation = Quaternion.Euler(28f * t, 0f, 0f);
                 if (t >= 1f) _doorDropT = -1f;
-            }
-            foreach (GameObject cloud in _clouds)
-            {
-                cloud.transform.position += Vector3.right * (0.55f * Time.deltaTime);
-                if (cloud.transform.position.x > 135f)
-                {
-                    Vector3 cp = cloud.transform.position;
-                    cp.x = -135f;
-                    cloud.transform.position = cp;
-                }
             }
             // Alarm lighting.
             if (_doorAlarmLight != null)
@@ -483,6 +525,11 @@ namespace IronManGame
                     _audio.Play("alarm", 1f, -7f);
                 }
             }
+            else
+            {
+                foreach (Light lamp in _tunnelLamps)
+                    lamp.color = new Color(1f, 0.78f, 0.5f);
+            }
             // Cave ambience: drips + forge crackle.
             if (_player.transform.position.z > -14f)
             {
@@ -491,6 +538,13 @@ namespace IronManGame
                 {
                     _dripTimer = Random.Range(4f, 11f);
                     _audio.Play("drip", Random.Range(0.85f, 1.2f), -5f);
+                }
+                _machineryTimer -= dt;
+                if (_machineryTimer <= 0f)
+                {
+                    _machineryTimer = Random.Range(6f, 14f);
+                    _audio.Play("machinery",
+                        Random.Range(0.85f, 1.05f), -13f);
                 }
                 if (Vector3.Distance(_player.transform.position,
                         new Vector3(12.4f, 1.6f, -6.5f)) < 14f)
@@ -538,10 +592,10 @@ namespace IronManGame
 
         private string NearestBench()
         {
+            // v0.1.13: one workshop, inside the cave. The old
+            // outside workshop went with the open world.
             if (Vector3.Distance(_player.transform.position, CaveBenchPos) < 3.4f)
                 return "cave";
-            if (Vector3.Distance(_player.transform.position, ShopBenchPos) < 3.4f)
-                return "shop";
             return "";
         }
 
@@ -549,47 +603,31 @@ namespace IronManGame
         {
             string bench = NearestBench();
             string text = "";
-            if (bench == "cave") text = "[E]  Cave workbench - build";
-            else if (bench == "shop") text = "[E]  Workshop bench - build   •   [Q] cycle suit";
-            else if (_stage == 6 && !_doorOpen && _player.transform.position.z > -16f)
-                text = "Hold LEFT MOUSE - burn through the cave door";
+            if (bench == "cave")
+                text = _stage >= 8
+                    ? "[E]  Cave workshop - build   •   [Q] cycle suit"
+                    : "[E]  Cave workbench - build";
             SetPrompt(text);
         }
 
         private void UpdateTriggers()
         {
-            if (!_escaped && _stage >= 6 && _player.transform.position.z < -35f)
+            // Escape = reach the tunnel-end pad in Mark I
+            // (v0.1.13: no open world beyond it).
+            if (!_escaped && _stage >= 6 && _stage < 8
+                && _player.transform.position.z < -31f)
             {
                 _escaped = true;
-                _checkpoint = new Vector3(16f, 0.2f, -47f);
+                _checkpoint = new Vector3(0f, 0.2f, 9f);
                 _stage = 8;
                 FlashWhite(0.85f);
                 _audio.Play("win", 1f, -4f);
-                ShowHint("Escaped. Head east to the workshop and gather parts for Mark II.", 6f);
+                ShowHint("You made it through the tunnel. Return to the cave workshop and build Mark II.", 6f);
                 UpdateObjective();
             }
-            if (_stage == 10)
-            {
-                foreach (Ring r in _rings)
-                {
-                    if (r.Done) continue;
-                    if (Vector3.Distance(_player.transform.position, r.Pos) > 3f) continue;
-                    r.Done = true;
-                    _ringsDone++;
-                    r.Renderer.sharedMaterial = Mat(
-                        new Color(0.35f, 1f, 0.55f), 0.3f, 0.2f, 2.6f);
-                    _audio.Play("ring");
-                    ShowHint("Ring " + _ringsDone + "/3 cleared.", 3.5f);
-                    if (_ringsDone >= 3) _stage = 11;
-                    UpdateObjective();
-                }
-            }
-            if (_stage == 11)
-            {
-                Vector3 p = _player.transform.position;
-                float dx = p.x, dz = p.z + 100f;
-                if (dx * dx + dz * dz < 17.64f) Win();
-            }
+            // Finale: Mark III built, reach the tunnel-end pad.
+            if (_stage == 10 && _player.transform.position.z < -31f)
+                Win();
         }
 
         // ------------------------------------------------------------ quest
@@ -607,8 +645,11 @@ namespace IronManGame
         private void TryInteract()
         {
             string bench = NearestBench();
-            if (bench == "cave") CaveBench();
-            else if (bench == "shop") ShopBench();
+            if (bench == "cave")
+            {
+                if (_stage >= 8) ShopBench();
+                else CaveBench();
+            }
             UpdateObjective();
             RefreshHud(force: true);
         }
@@ -624,6 +665,7 @@ namespace IronManGame
                 }
                 Spend("cell", 3);
                 _audio.Play("build");
+                StartBuildFx();
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
                 ShowSuitFramePart("ReactorRing");
                 ShowHint("Mini reactor built. Next: collect 4 scrap plates.", 5f);
@@ -638,6 +680,7 @@ namespace IronManGame
                 }
                 Spend("scrap", 4);
                 _audio.Play("build");
+                StartBuildFx();
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
                 foreach (string part in new[]
                     { "Torso", "ArmL", "ArmR", "PauldronL", "PauldronR",
@@ -655,6 +698,7 @@ namespace IronManGame
                 }
                 Spend("fuel", 2);
                 _audio.Play("build");
+                StartBuildFx();
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
                 _suitsBuilt[1] = true;
                 ShowStand(1);
@@ -683,8 +727,9 @@ namespace IronManGame
                 EquipSuit(2);
                 _stage = 9;
                 _audio.Play("build");
+                StartBuildFx();
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
-                ShowHint("Mark II equipped. Hold SPACE to fly; avoid icing above 30 m.", 6f);
+                ShowHint("Mark II equipped. Hold SPACE to fly around the cave; build Mark III next.", 6f);
             }
             else if (_stage == 9)
             {
@@ -700,8 +745,9 @@ namespace IronManGame
                 EquipSuit(3);
                 _stage = 10;
                 _audio.Play("build");
+                StartBuildFx();
                 _audio.Play("clank", Random.Range(0.9f, 1.1f), -3f);
-                ShowHint("Mark III equipped. Hold RIGHT MOUSE to charge the unibeam. Fly through 3 rings.", 6f);
+                ShowHint("Mark III equipped. Hold RIGHT MOUSE to charge the unibeam. Reach the tunnel-end pad.", 6f);
             }
             else BenchHint("Press Q to cycle built suits.");
         }
@@ -747,7 +793,7 @@ namespace IronManGame
             int next = built[(idx + 1) % built.Count];
             EquipSuit(next);
             ShowHint(next == 1 ? "Mark I equipped."
-                : next == 2 ? "Mark II equipped. Mind the icing ceiling."
+                : next == 2 ? "Mark II equipped."
                 : "Mark III equipped.", 3f);
         }
 
@@ -1060,8 +1106,93 @@ namespace IronManGame
             _pitch = 0f;
             ApplyLook();
             SetState(State.Playing);
-            ShowHint("Collect 3 power cells, then use the cave workbench [E].", 5f);
+            // Opening sequence (v0.1.13): wake in darkness,
+            // cave ambience + distant machinery, slow reveal
+            // of the workshop. ~3.2 s, any key/click skips.
+            _introT = 0f;
+            _introStage = 0;
+            SetFadeBlack(1f);
+            SetIntroText("");
+            _audio.Play("machinery", 0.9f, -10f);
+            _audio.Play("drip", 0.9f, -6f);
             UpdateObjective();
+        }
+
+        private void UpdateIntro(float dt)
+        {
+            _introT += dt;
+            float t = _introT;
+            bool skip = t > 0.45f && (Input.anyKeyDown
+                || Input.GetMouseButtonDown(0));
+            if (skip && t < 2.9f) { _introT = t = 2.9f; }
+            // Dark hold, then reveal.
+            float reveal = Mathf.Clamp01((t - 0.9f) / 2.0f);
+            reveal = reveal * reveal * (3f - 2f * reveal);
+            SetFadeBlack(1f - reveal);
+            // Slow pan across the workshop, settling facing
+            // the bench/door axis.
+            float pan = Mathf.Clamp01(t / 3.2f);
+            _yaw = 180f + 30f * Mathf.Sin(pan * Mathf.PI);
+            _pitch = -3f - 3f * Mathf.Sin(pan * Mathf.PI);
+            ApplyLook();
+            if (_introStage == 0 && t > 0.7f)
+            {
+                _introStage = 1;
+                _audio.Play("clank", 0.55f, -15f);
+                SetIntroText("the cave");
+            }
+            if (_introStage == 1 && t > 2.1f)
+            {
+                _introStage = 2;
+                SetIntroText("build the armor");
+            }
+            if (t >= 3.2f)
+            {
+                _introT = -1f;
+                _yaw = 180f;
+                _pitch = 0f;
+                ApplyLook();
+                SetFadeBlack(0f);
+                SetIntroText("");
+                ShowHint("Collect 3 power cells, then use the cave workbench [E].", 5f);
+                UpdateObjective();
+            }
+        }
+
+        private void StartBuildFx()
+        {
+            // Welding + holograms around the suit frame while
+            // a stage is assembled (v0.1.13).
+            _buildFxT = 3.2f;
+            if (_holoGroup != null) _holoGroup.SetActive(true);
+            SetEmission(_weldFx, true);
+            if (_weldLight != null) _weldLight.enabled = true;
+            _audio.Play("weld", Random.Range(0.95f, 1.1f), -6f);
+            _audio.Play("machinery", 1.05f, -11f);
+        }
+
+        private void UpdateBuildFx()
+        {
+            if (_holoRing != null && _holoGroup != null
+                && _holoGroup.activeSelf)
+            {
+                _holoRing.transform.Rotate(0f, 55f * Time.deltaTime, 0f);
+                float pulse = 0.85f
+                    + 0.15f * Mathf.Sin(Time.time * 6f);
+                _holoRing.transform.localScale =
+                    Vector3.one * pulse;
+            }
+            if (_buildFxT <= 0f) return;
+            _buildFxT -= Time.deltaTime;
+            if (_weldLight != null)
+                _weldLight.intensity =
+                    1.6f + Random.Range(-0.9f, 0.9f);
+            if (_buildFxT <= 0f)
+            {
+                SetEmission(_weldFx, false);
+                if (_weldLight != null) _weldLight.enabled = false;
+                if (_holoGroup != null) _holoGroup.SetActive(false);
+            }
         }
 
         private void OnResume() { SetState(State.Playing); }
@@ -1205,12 +1336,22 @@ namespace IronManGame
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;
-                dustMain.maxParticles = _qualityLevel == 0 ? 45 : 110;
+                dustMain.maxParticles = _qualityLevel == 0 ? 45
+                    : _qualityLevel == 2 ? 170 : 110;
                 ParticleSystem.EmissionModule dustEmission =
                     _shaftDust.emission;
                 dustEmission.rateOverTime =
                     dustMain.maxParticles / 9f;
             }
+            // Cave/tunnel dust + haze (v0.1.13) by tier.
+            SetDustCount(_caveDust,
+                _qualityLevel == 0 ? 90
+                : _qualityLevel == 2 ? 420 : 260);
+            SetDustCount(_tunnelDust,
+                _qualityLevel == 0 ? 40
+                : _qualityLevel == 2 ? 180 : 110);
+            foreach (GameObject haze in _hazePlanes)
+                haze.SetActive(_qualityLevel > 0);
         }
     }
 }

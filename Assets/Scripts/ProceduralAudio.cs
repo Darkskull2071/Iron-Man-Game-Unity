@@ -208,6 +208,10 @@ namespace IronManGame
             MakeClip("win", Mix(
                 Tone(523f, 0.9f, 0.4f), Tone(659f, 0.9f, 0.32f),
                 Tone(784f, 0.9f, 0.32f), Tone(1046f, 0.9f, 0.28f)));
+            MakeClip("weld", Mix(Noise(0.85f, 0.42f, 0.12f),
+                Tone(2400f, 0.85f, 0.05f, 1800f)));
+            MakeClip("machinery", Mix(Noise(1.6f, 0.30f, 0.86f),
+                Tone(72f, 1.6f, 0.22f), Clank()));
             MakeClip("forge_loop", Noise(2.5f, 0.5f, 0.82f, true));
             MakeClip("hum_loop", Hum());
         }

@@ -19,21 +19,27 @@ namespace IronManGame
     /// 600 s (10 min) of gameplay; the clock only advances
     /// while Playing, so menus stay at the start time.
     ///
-    /// Stylised sun path: fixed azimuth (the same SSW azimuth
-    /// the cave shaft was authored for), elevation swings
-    /// -55..+55 degrees. That keeps the shaft geometry aligned
-    /// with the real sun patch through the roof crack all day
-    /// instead of the two drifting apart.
+    /// Sun path (v0.1.13): elevation swings -55..+55 degrees
+    /// and azimuth sweeps through the day, so the real
+    /// directional sun rakes through the roof crack at a
+    /// changing angle and the light pool moves across the
+    /// cave floor. The shaft meshes, sun spot and shaft dust
+    /// are rotated onto the actual sun direction every frame
+    /// so rays, pool and shadows always agree. At the 10:00
+    /// start the angle matches the authored v0.1.11 look.
     /// </summary>
     public partial class IronManGame
     {
         private const float DayCycleSeconds = 600f;
         private const float DayStartHour = 10f;
         private const float MaxSunElevationDeg = 55f;
-        // Horizontal sun azimuth, matching the authored shaft:
-        // sun direction at 10:00 is (-0.355, 0.743, 0.567).
-        private static readonly Vector3 SunAzimuth =
-            new Vector3(-0.53f, 0f, 0.848f).normalized;
+        // Authored shaft travel direction (crack -> floor
+        // patch at 10:00); shaft pieces rotate from this onto
+        // the live sun travel direction.
+        private static readonly Vector3 ShaftAuthoredDir =
+            new Vector3(0.355f, -0.743f, -0.567f).normalized;
+        private static readonly Vector3 CrackTop =
+            new Vector3(1.3f, 7.15f, 4.1f);
 
         private float _dayHour = DayStartHour;
         private Material _skyMat;      // null = fallback sky
@@ -67,13 +73,20 @@ namespace IronManGame
                 Mathf.PI * (_dayHour - 6f) / 12f);
             float elevRad = elevDeg * Mathf.Deg2Rad;
             float elevSin = Mathf.Sin(elevRad);
-            Vector3 sunDir = SunAzimuth * Mathf.Cos(elevRad)
+            // Azimuth sweep: -48 deg at 06:00, -32 deg at the
+            // 10:00 start (authored look), -8 deg by 18:00.
+            float azDeg = Mathf.Clamp(
+                -32f + (_dayHour - 10f) * 4f, -52f, -4f);
+            float azRad = azDeg * Mathf.Deg2Rad;
+            var sunAzimuth = new Vector3(
+                Mathf.Sin(azRad), 0f, Mathf.Cos(azRad));
+            Vector3 sunDir = sunAzimuth * Mathf.Cos(elevRad)
                 + Vector3.up * elevSin;
 
             float moonElevDeg = Mathf.Clamp(-elevDeg, 0f, 55f)
                 * 0.9f;
             float moonRad = moonElevDeg * Mathf.Deg2Rad;
-            Vector3 moonDir = -SunAzimuth * Mathf.Cos(moonRad)
+            Vector3 moonDir = -sunAzimuth * Mathf.Cos(moonRad)
                 + Vector3.up * Mathf.Sin(moonRad);
 
             float dayFactor = SStep(-0.08f, 0.18f, elevSin);
@@ -114,7 +127,10 @@ namespace IronManGame
                     _sun.transform.rotation =
                         Quaternion.LookRotation(-sunDir);
                     _sun.color = sunColor;
-                    _sun.intensity = 1.55f
+                    // v0.1.13: stronger real sun so the crack
+                    // pool/shadows read clearly; procedural
+                    // lamps fill the rest of the cave.
+                    _sun.intensity = 1.80f
                         * SStep(-0.02f, 0.22f, elevSin);
                 }
                 else
@@ -164,9 +180,16 @@ namespace IronManGame
                 new Color(0.34f, 0.24f, 0.18f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientIntensity = 1.25f;
-            RenderSettings.fogColor = horizon * 0.92f;
+            // Cave haze (v0.1.13): warm dust-grey fog, denser
+            // than the old outdoor fog so lamp/sun light has
+            // air to read against inside the cave.
+            RenderSettings.fogColor = Palette(
+                new Color(0.05f, 0.05f, 0.07f),
+                new Color(0.30f, 0.27f, 0.22f),
+                new Color(0.34f, 0.22f, 0.16f),
+                dayFactor, sunsetFactor);
             RenderSettings.fogDensity = Mathf.Lerp(
-                0.005f, 0.0038f, dayFactor);
+                0.009f, 0.007f, dayFactor);
 
             // Crepuscular shaft + sun spot follow the sun:
             // full strength late morning, warm and fading at
@@ -198,7 +221,21 @@ namespace IronManGame
             {
                 _sunSpot.color = shaftColor;
                 _sunSpot.intensity = 1.1f * shaftFactor;
+                // Spot pool follows the real sun angle.
+                _sunSpot.transform.rotation =
+                    Quaternion.LookRotation(-sunDir);
             }
+            // Shaft meshes + dust rotate onto the live sun
+            // travel direction around the crack (v0.1.13), so
+            // the visible beam always matches the directional
+            // light pool and its shadows.
+            Quaternion shaftRot = Quaternion.FromToRotation(
+                ShaftAuthoredDir, -sunDir);
+            foreach (GameObject piece in _shaftPieces)
+                piece.transform.rotation = shaftRot;
+            if (_shaftDust != null)
+                _shaftDust.transform.position =
+                    CrackTop - sunDir * 3.9f;
             // Real god rays (v0.1.11): PostFX radial-blurs the
             // bright sky/sun toward this direction. Visibility
             // fades in from just below the horizon so sunset
@@ -207,8 +244,10 @@ namespace IronManGame
             {
                 _postFx.SunDirection = sunDir;
                 _postFx.SunTint = shaftColor;
+                // Rays only while the sun is high enough to
+                // actually shine down through the crack.
                 _postFx.SunVisibility =
-                    SStep(-0.03f, 0.18f, elevSin);
+                    SStep(0.08f, 0.35f, elevSin);
             }
         }
     }

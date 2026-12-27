@@ -32,6 +32,8 @@ namespace IronManGame
         private float _hintTimer;
         private Image _damageFlash;
         private Image _whiteFlash;
+        private Image _fadeBlack;
+        private Text _introLabel;
         private string _promptCache = "<none>";
 
         private Font UiFont()
@@ -152,6 +154,17 @@ namespace IronManGame
             _whiteFlash = MakeScreen(c, "WhiteFlash", 0f).GetComponent<Image>();
             _whiteFlash.color = new Color(1f, 1f, 1f, 0f);
             _whiteFlash.raycastTarget = false;
+
+            // Opening fade + caption (v0.1.13): above world,
+            // below menus so pause stays visible mid-intro.
+            _fadeBlack = MakeScreen(c, "FadeBlack", 0f)
+                .GetComponent<Image>();
+            _fadeBlack.color = new Color(0f, 0f, 0f, 0f);
+            _fadeBlack.raycastTarget = false;
+            _introLabel = MakeText(c, "", 30,
+                new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -120f), new Vector2(900f, 44f),
+                color: new Color(0.85f, 0.88f, 0.92f));
 
             BuildHud(c);
 
@@ -360,26 +373,22 @@ namespace IronManGame
                     text = "OBJECTIVE: Mark I online - escape through the tunnel. Mind the turrets!";
                     break;
                 case 7:
-                    text = "OBJECTIVE: Escape through the tunnel to daylight. Mind the turrets!";
+                    text = "OBJECTIVE: Escape through the tunnel to the end pad. Mind the turrets!";
                     break;
                 case 8:
                     text = "OBJECTIVE: Gather tech cores ("
                         + Mathf.Min(_inv["core"], 3) + "/3) + scrap ("
                         + Mathf.Min(_inv["scrap"], 3)
-                        + "/3), build MARK II at the workshop [E]";
+                        + "/3), build MARK II at the cave workshop [E]";
                     break;
                 case 9:
                     text = "OBJECTIVE: Gather tech cores ("
                         + Mathf.Min(_inv["core"], 4) + "/4) + scrap ("
                         + Mathf.Min(_inv["scrap"], 4)
-                        + "/4), build MARK III at the workshop [E]";
+                        + "/4), build MARK III at the cave workshop [E]";
                     break;
                 case 10:
-                    text = "OBJECTIVE: Fly through the rings (" + _ringsDone
-                        + "/3) - hold SPACE to fly";
-                    break;
-                case 11:
-                    text = "OBJECTIVE: Reach the landing beacon";
+                    text = "OBJECTIVE: Mark III online - reach the tunnel-end pad";
                     break;
                 default:
                     text = "OBJECTIVE: Follow the current objective.";
@@ -445,6 +454,18 @@ namespace IronManGame
                 c.a = Mathf.Max(0f, c.a - dt * 0.55f);
                 _whiteFlash.color = c;
             }
+        }
+
+        private void SetFadeBlack(float alpha)
+        {
+            if (_fadeBlack != null)
+                _fadeBlack.color = new Color(0f, 0f, 0f,
+                    Mathf.Clamp01(alpha));
+        }
+
+        private void SetIntroText(string text)
+        {
+            if (_introLabel != null) _introLabel.text = text;
         }
 
         private void SetWinStats(string text)

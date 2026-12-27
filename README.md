@@ -1,4 +1,44 @@
-# Iron Man Game — Unity Port v0.1.12
+# Iron Man Game — Unity Port v0.1.13
+
+## v0.1.13
+
+**Cave-focused: procedural lighting, dust/haze, opening
+sequence, real sun rays — and the open world removed.**
+Tucker asked for generated lights around torches/lamps/
+machinery, volumetric fog feel, an opening sequence (wake
+in the cave → discover the workshop → build the armor),
+more realistic rays with the sun actually used, and removal
+of the whole open-world area.
+
+- **Open world gone.** Valley terrain, trees, mountains,
+  clouds, outside workshop, flight rings and beacon deleted
+  (visuals and colliders). The tunnel now ends in rock with
+  a lit escape pad. Mark II/III build at the cave workbench
+  (suit stands moved inside; tech cores/extra scrap
+  relocated into cave + tunnel), escape = reach the pad in
+  Mark I, finale = reach it again in Mark III.
+- **Procedural lighting.** Every fixture (sconces, hanging
+  lamps, tunnel lamps, forge, generator status light,
+  workbench monitors, crystals, suit stands, pad) is a
+  shadowless point light with per-fixture flicker/pulse,
+  distance-culled for the ROG Ally (tighter on F2 Low).
+- **Volumetric feel.** Drifting dust motes through cave +
+  tunnel, faint haze sheets, warmer/denser cave fog, and
+  brighter dust inside the sun shaft. F2 tiers scale it.
+- **Opening sequence.** START fades from black with cave
+  ambience and distant machinery, slow pan revealing the
+  workshop, ~3.2 s, any key/click skips. Building a stage
+  now runs welding sparks/light, machinery hum and
+  holographic ring/panels around the suit frame.
+- **Sun actually used + realistic rays.** The directional
+  sun sweeps azimuth through the day (10:00 start matches
+  the old look), raking through the roof crack so the
+  shadow pool moves across the floor; shaft meshes, sun
+  spot and shaft dust rotate onto the live sun direction.
+  God-ray mask threshold raised above every lamp/bulb with
+  4-tap averaging, so lamps no longer stamp dotted halos;
+  cone hint softened further. Procedural lamps fill the
+  cave when the sun is low.
 
 ## v0.1.12
 
@@ -253,8 +293,8 @@ screen → stop Play → Play again.
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
 Spawn in a cave, build the Mark I from scrap, escape through the
-open tunnel past the turrets, then build Mark II and Mark III in the
-outside workshop and fly the rings to the beacon.
+open tunnel past the turrets to the end pad, then build Mark II
+and Mark III at the cave workshop and reach the pad again.
 
 No Marvel assets, logos or dialogue. Models are Kenney CC0
 (www.kenney.nl) — license files in `Assets/Models/`.
@@ -346,9 +386,8 @@ A flies — both always work.
   generator, crystals, chest/crates/cot, drums
 - Quest chain: 3 power cells → mini reactor → 4 scrap → plating →
   2 fuel → Mark I → escape through the open tunnel → tunnel turrets (Kenney
-  models, tracking heads) → escape → Mark II (flight, repulsors,
-  icing above 30 m) → Mark III (chargeable unibeam) → 3 flight rings
-  → landing beacon
+  models, tracking heads) → tunnel-end pad → Mark II (flight,
+  repulsors) → Mark III (chargeable unibeam) → tunnel-end pad
 - **No HUD until Mark II**; cycling back to Mark I hides it again
 - Player body visible when you look down, recolored per suit
   (clothes / bulky grey Mark I / silver Mark II / red-gold Mark III),
@@ -385,8 +424,9 @@ A flies — both always work.
   build can't overwrite itself while running, so there the UPDATE
   button opens the download page. The Godot version lives in the
   separate Iron-man-game repo; this repo is the Unity port.
-- No volumetric fog / bloom / SSAO (those were Godot Forward+
-  features). The sun beam uses dust particles + a spot pool instead.
+- No true volumetric fog / SSAO (those were Godot Forward+
+  features). Built-in RP approximation: dust volumes, haze
+  sheets, cave fog, screen-space god rays + a sun spot pool.
 - This port was written and statically verified without a Unity
   install in the build environment — first Play press is the real
   test. If the Console shows errors, screenshot them and they'll get
@@ -399,7 +439,7 @@ Assets/
   Scenes/Main.unity          single bootstrap scene
   Scripts/
     IronManGame.cs           state, movement, quest, combat
-    WorldBuilder.cs          cave / tunnel / valley / workshop (code-built)
+    WorldBuilder.cs          cave / tunnel / cave workshop (code-built)
     PlayerBody.cs            first-person body + gauntlets
     UiBuilder.cs             menus + Mark II HUD (uGUI, code-built)
     Updater.cs               title-screen auto-updater (GitHub manifest)
