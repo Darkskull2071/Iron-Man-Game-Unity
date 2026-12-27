@@ -1084,6 +1084,10 @@ namespace IronManGame
 
             // (Stalactites, stalagmites, columns, arch and
             // ledges are part of the Blender cave model.)
+            // Empty cave (v0.1.20): everything below in this
+            // block is skipped; only the bench spawns.
+            if (InteriorPropsEnabled)
+            {
             // Puddles: still, glossy water in the low spots.
             Material puddle = Mat(new Color(0.16f, 0.22f, 0.27f), 0.10f, 0.05f);
             foreach (Vector3 p in new[]
@@ -1140,7 +1144,11 @@ namespace IronManGame
             // Workshop zone (north-west): bench, suit frame,
             // generator on the west wall.
             BuildForge();
+            }
+            // The one kept interior item: the workbench.
             BuildWorkbench(CaveBenchPos - Vector3.up, 0f);
+            if (InteriorPropsEnabled)
+            {
             BuildSuitFrame(new Vector3(-0.95f, 0f, -4.35f));
             BuildWorkshopFrame(w);
             PlaceModel(w, new Vector3(-4.45f, 0f, 1.6f),
@@ -1200,6 +1208,7 @@ namespace IronManGame
             Material greenCrate = Mat(new Color(0.36f, 0.45f, 0.30f),
                 0.85f, 0f, 0f, "wood");
             BuildStarkCrates(w, greenCrate);
+            }
 
             // Warning lamp above the tunnel mouth (door itself
             // was removed in v0.1.12; passage stays open).
@@ -1863,6 +1872,7 @@ namespace IronManGame
                     new Color(1f, 0.78f, 0.5f), 1.6f, 8f),
                     0.04f, 36f));
             }
+            if (InteriorPropsEnabled)
             foreach (Vector3 p in new[]
             {
                 new Vector3(-1.18f, 0.4f, -6.9f), new Vector3(1.18f, 0.4f, -9.4f),
@@ -1872,9 +1882,18 @@ namespace IronManGame
                     new Vector3(0f, 0f, 0f));
 
             // Escape pad on the outside ledge (z=-14.6).
+            // No primitive collider here: Unity's cylinder
+            // CapsuleCollider ignores the flat Y scale and
+            // became a 2.9 m tall invisible dome sealing the
+            // tunnel exit (Tucker: "tunnels broken", v0.1.20).
+            // A thin invisible box gives the pad its step.
             Cylinder(w, new Vector3(0f, 0.12f, -14.6f), 1.45f,
                 0.24f, Mat(new Color(0.42f, 0.44f, 0.48f),
-                    0.6f, 0.5f, 0f, "metal"), collider: true);
+                    0.6f, 0.5f, 0f, "metal"));
+            Box(w, new Vector3(0f, 0.12f, -14.6f),
+                new Vector3(2.4f, 0.24f, 2.4f),
+                Mat(new Color(0.42f, 0.44f, 0.48f), 0.6f, 0.5f),
+                true).GetComponent<Renderer>().enabled = false;
             GameObject padRing = Torus(w,
                 new Vector3(0f, 0.30f, -14.6f), 1.18f, 0.07f,
                 Mat(new Color(0.45f, 0.90f, 1f), 0.3f, 0f, 2.6f),

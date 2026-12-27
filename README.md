@@ -1,4 +1,25 @@
-# Iron Man Game — Unity Port v0.1.19
+# Iron Man Game — Unity Port v0.1.20
+
+## v0.1.20 — empty cave, except the bench
+
+- Tucker: "remove everything, empty cave" + "except the bench".
+  All interior items are gone: forge, suit frame, beam frame,
+  generator, Stark crates, barrels, shelves, cot, chest, suit
+  stands, crystals, puddles/scree, hanging lamps, pickups and
+  turrets no longer spawn.
+- Kept: the 10x10 Blender cave + collider, the workbench in the
+  NW corner (interact prompt/build function intact), wall
+  sconces, lamp-lined tunnel, outside daylight pad, spawn,
+  menus/HUD/audio/PostFX/day-night.
+- Tunnel fix: the escape pad's primitive CapsuleCollider
+  ignored its flat Y scale and formed a 2.9 m tall invisible
+  dome sealing the tunnel exit; replaced with a thin box
+  collider. Centreline verified clear cave -> pad.
+- Note: with no pickups the quest build stages cannot progress
+  (bench will ask for power cells that aren't there). Nothing
+  crashes; all systems stay in code behind
+  `InteriorPropsEnabled = false` in IronManGame.cs — flip it to
+  true to bring the furnished cave back.
 
 ## v0.1.19 — cleanup pass + interior tidy
 

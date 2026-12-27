@@ -17,7 +17,14 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.19";
+        public const string Version = "0.1.20";
+
+        // v0.1.20 (Tucker: "remove everything, empty cave,
+        // except the bench"): interior props/pickups/turrets
+        // do not spawn. Systems stay in code for re-adding;
+        // flip this to true to restore the furnished cave.
+        // Quest build stages stall without pickups by design.
+        private static readonly bool InteriorPropsEnabled = false;
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -172,9 +179,12 @@ namespace IronManGame
             BuildPlayer();
             BuildCave();
             BuildTunnel();
-            BuildSuitStands();
-            BuildPickups();
-            BuildTurrets();
+            if (InteriorPropsEnabled)
+            {
+                BuildSuitStands();
+                BuildPickups();
+                BuildTurrets();
+            }
             BuildUi();
             ApplyQuality();
             UpdateDayNight(0f); // title screen at 10:00 sharp
