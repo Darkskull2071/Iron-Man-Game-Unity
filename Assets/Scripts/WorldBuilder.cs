@@ -15,6 +15,9 @@ namespace IronManGame
     /// (v0.1.18, interior tidied v0.1.19): 10x10 m chamber
     /// (x/z -5..5, vault ~4.9 m), workshop north-west, suit
     /// stands north-east, storage east, cot/shelves south,
+    /// v0.1.23 film-inspired cave: darker rough rock,
+    /// buttress ribs/alcove lintels/floor slabs in the
+    /// Blender model, furnished workshop/forge/storage/cot.
     /// lamp-lined tunnel north (z -4.6..-12.9, arched tube
     /// 4.0 wide x 3.8 tall rebuilt in Blender v0.1.21) to an
     /// outside daylight ledge with the escape pad at z=-14.6.
@@ -997,10 +1000,10 @@ namespace IronManGame
             // Reference palette: warm tan/brown faceted rock,
             // darker grey edges. No noise texture on the cave
             // mats — flat colour + flat normals = low-poly facets.
-            Material rock = Mat(new Color(0.34f, 0.29f, 0.24f), 1f);
-            Material rockDark = Mat(new Color(0.22f, 0.20f, 0.18f), 1f);
-            Material wetRock = Mat(new Color(0.25f, 0.21f, 0.17f), 0.38f);
-            Material floor = Mat(new Color(0.32f, 0.27f, 0.22f), 1f);
+            Material rock = Mat(new Color(0.27f, 0.23f, 0.19f), 1f);
+            Material rockDark = Mat(new Color(0.16f, 0.15f, 0.14f), 1f);
+            Material wetRock = Mat(new Color(0.19f, 0.16f, 0.13f), 0.38f);
+            Material floor = Mat(new Color(0.25f, 0.21f, 0.17f), 1f);
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
@@ -1212,6 +1215,7 @@ namespace IronManGame
             Material greenCrate = Mat(new Color(0.36f, 0.45f, 0.30f),
                 0.85f, 0f, 0f, "wood");
             BuildStarkCrates(w, greenCrate);
+            BuildFilmCaveDressing(w);
             }
 
             // Warning lamp above the tunnel mouth (door itself
@@ -1399,6 +1403,168 @@ namespace IronManGame
                         0f, "suit"),
                     false,
                     new Vector3(0f, i * 12f, 0f));
+        }
+
+
+        /// <summary>Film-cave dressing (v0.1.23, Tucker: "THE
+        /// CAVE FROM IRON MAN 1" — original homage, no Marvel
+        /// assets): cable runs to the hanging lamps, welding
+        /// tanks, red tool chest, leaning armour plates,
+        /// blueprints, stool, floor cable coils, battery unit,
+        /// cot lantern, chains over the suit frame and a tripod
+        /// work light. Everything hugs walls/zones; centre and
+        /// spawn -> workshop -> tunnel paths stay clear, and
+        /// nothing here blocks the tunnel bore.</summary>
+        private void BuildFilmCaveDressing(Transform w)
+        {
+            Material cable = Mat(new Color(0.08f, 0.08f, 0.09f),
+                0.85f);
+            Material steel = Mat(new Color(0.46f, 0.47f, 0.50f),
+                0.5f, 0.85f, 0f, "suit");
+            Material darkSteel = Mat(new Color(0.28f, 0.29f, 0.31f),
+                0.55f, 0.8f, 0f, "metal");
+            Material paper = Mat(new Color(0.82f, 0.86f, 0.90f),
+                0.9f);
+            Material blueprint = Mat(new Color(0.16f, 0.34f, 0.58f),
+                0.85f);
+            // Overhead cable runs feeding the hanging lamps.
+            Cylinder(w, new Vector3(-2.7f, 3.38f, -2.85f), 0.025f,
+                4.4f, cable, new Vector3(0f, 0f, 90f));
+            Cylinder(w, new Vector3(0f, 3.45f, 1.6f), 0.025f,
+                9.2f, cable, new Vector3(0f, 0f, 90f));
+            Cylinder(w, new Vector3(2.8f, 3.4f, -0.8f), 0.025f,
+                4.8f, cable, new Vector3(90f, 0f, 0f));
+            Cylinder(w, new Vector3(-4.55f, 2.6f, -0.2f), 0.03f,
+                4.6f, cable, new Vector3(90f, 0f, 0f));
+            // Chains + hooks over the suit-assembly frame.
+            foreach (float cx in new[] { -1.55f, -0.35f })
+            {
+                Cylinder(w, new Vector3(cx, 3.05f, -4.35f), 0.022f,
+                    1.1f, darkSteel);
+                Torus(w, new Vector3(cx, 2.45f, -4.35f), 0.09f,
+                    0.025f, darkSteel);
+            }
+            // Welding gas tanks against the west wall.
+            foreach (var (tz, col) in new[]
+            {
+                (-0.55f, new Color(0.20f, 0.45f, 0.48f)),
+                (-0.08f, new Color(0.52f, 0.30f, 0.18f))
+            })
+            {
+                Cylinder(w, new Vector3(-4.62f, 0.68f, tz), 0.21f,
+                    1.36f, Mat(col, 0.5f, 0.7f, 0f, "metal"),
+                    collider: true);
+                Sphere(w, new Vector3(-4.62f, 1.38f, tz), 0.21f,
+                    Mat(col, 0.5f, 0.7f, 0f, "metal"),
+                    new Vector3(1f, 0.55f, 1f));
+                Cylinder(w, new Vector3(-4.62f, 1.56f, tz), 0.06f,
+                    0.16f, darkSteel);
+            }
+            // Red rolling tool chest, south-west wall.
+            Material chestRed = Mat(new Color(0.55f, 0.14f, 0.12f),
+                0.55f, 0.5f, 0f, "metal");
+            Box(w, new Vector3(-4.55f, 0.58f, 3.15f),
+                new Vector3(0.72f, 1.16f, 1.15f), chestRed, true);
+            for (int i = 0; i < 4; i++)
+                Box(w, new Vector3(-4.17f, 0.28f + i * 0.27f, 3.15f),
+                    new Vector3(0.04f, 0.05f, 0.95f), darkSteel);
+            Box(w, new Vector3(-4.55f, 1.22f, 3.15f),
+                new Vector3(0.8f, 0.08f, 1.22f), darkSteel);
+            // Armour plates leaning on the north wall + sheets
+            // on the bench; blueprints pinned by the bench.
+            foreach (float px in new[] { -4.25f, -3.78f })
+                Box(w, new Vector3(px, 0.48f, -4.66f),
+                    new Vector3(0.42f, 0.96f, 0.06f), steel, false,
+                    new Vector3(-12f, 0f, 0f));
+            Box(w, new Vector3(-3.45f, 1.12f, -3.95f),
+                new Vector3(0.7f, 0.05f, 0.5f), steel, false,
+                new Vector3(0f, 14f, 0f));
+            Box(w, new Vector3(-2.35f, 1.11f, -4.35f),
+                new Vector3(0.62f, 0.02f, 0.45f), blueprint, false,
+                new Vector3(0f, -9f, 0f));
+            Box(w, new Vector3(-1.95f, 1.11f, -3.9f),
+                new Vector3(0.5f, 0.02f, 0.38f), paper, false,
+                new Vector3(0f, 22f, 0f));
+            Box(w, new Vector3(-3.3f, 2.05f, -4.82f),
+                new Vector3(0.85f, 0.62f, 0.03f), blueprint);
+            Box(w, new Vector3(-2.35f, 2.0f, -4.82f),
+                new Vector3(0.62f, 0.5f, 0.03f), paper);
+            // Workshop stool in front of the bench.
+            Cylinder(w, new Vector3(-2.9f, 0.62f, -3.05f), 0.34f,
+                0.09f, Mat(new Color(0.42f, 0.29f, 0.17f),
+                    0.85f, 0f, 0f, "wood"), collider: true);
+            Cylinder(w, new Vector3(-2.9f, 0.3f, -3.05f), 0.06f,
+                0.6f, darkSteel);
+            Cylinder(w, new Vector3(-2.9f, 0.04f, -3.05f), 0.3f,
+                0.07f, darkSteel);
+            // Floor cable coils: generator, bench, forge.
+            foreach (var (cp, cr) in new[]
+            {
+                (new Vector3(-3.85f, 0.07f, 1.6f), 0.46f),
+                (new Vector3(-2.05f, 0.07f, -3.25f), 0.36f),
+                (new Vector3(-3.15f, 0.07f, -0.85f), 0.4f)
+            })
+            {
+                Torus(w, cp, cr, 0.045f, cable);
+                Torus(w, cp + Vector3.up * 0.09f, cr * 0.82f,
+                    0.045f, cable);
+            }
+            // Battery / power unit beside the generator.
+            Box(w, new Vector3(-4.5f, 0.32f, 2.55f),
+                new Vector3(0.75f, 0.64f, 0.95f), darkSteel, true);
+            foreach (float bz in new[] { 2.32f, 2.78f })
+                Sphere(w, new Vector3(-4.5f, 0.72f, bz), 0.07f,
+                    Mat(new Color(0.65f, 0.92f, 1f), 0.25f, 0f,
+                        2.2f));
+            // Cot side table + warm lantern.
+            Box(w, new Vector3(1.72f, 0.55f, 4.45f),
+                new Vector3(0.65f, 0.08f, 0.65f),
+                Mat(new Color(0.42f, 0.29f, 0.17f), 0.85f, 0f, 0f,
+                    "wood"), true);
+            foreach (float lx in new[] { 1.48f, 1.96f })
+            foreach (float lz in new[] { 4.21f, 4.69f })
+                Box(w, new Vector3(lx, 0.27f, lz),
+                    new Vector3(0.08f, 0.55f, 0.08f), darkSteel);
+            Cylinder(w, new Vector3(1.72f, 0.78f, 4.45f), 0.13f,
+                0.34f, Mat(new Color(1f, 0.72f, 0.38f), 0.3f, 0f,
+                    2.4f));
+            Cone(w, new Vector3(1.72f, 1.02f, 4.45f), 0.18f, 0.14f,
+                darkSteel, pointDown: false);
+            RegisterProcLight(PointLight(w,
+                new Vector3(1.72f, 0.85f, 4.45f),
+                new Color(1f, 0.74f, 0.42f), 0.85f, 6f),
+                0.10f, 20f);
+            // Tripod work light aimed at the suit frame.
+            foreach (float legAng in new[] { 0f, 120f, 240f })
+            {
+                float rad = legAng * Mathf.Deg2Rad;
+                Cylinder(w, new Vector3(
+                        -0.15f + Mathf.Cos(rad) * 0.28f, 0.55f,
+                        -3.35f + Mathf.Sin(rad) * 0.28f),
+                    0.03f, 1.25f, darkSteel,
+                    new Vector3(Mathf.Sin(rad) * 24f, 0f,
+                        -Mathf.Cos(rad) * 24f));
+            }
+            Cylinder(w, new Vector3(-0.15f, 1.35f, -3.35f), 0.04f,
+                0.7f, darkSteel);
+            Box(w, new Vector3(-0.15f, 1.78f, -3.42f),
+                new Vector3(0.52f, 0.36f, 0.14f), darkSteel, false,
+                new Vector3(-14f, 0f, 0f));
+            GameObject workBulb = Box(w,
+                new Vector3(-0.15f, 1.78f, -3.52f),
+                new Vector3(0.44f, 0.28f, 0.04f),
+                Mat(new Color(1f, 0.86f, 0.58f), 0.3f, 0f, 2.6f),
+                false, new Vector3(-14f, 0f, 0f));
+            AddLamp(LampKind.HangingLamp,
+                new Vector3(-0.15f, 1.78f, -3.55f),
+                new Vector3(-0.25f, -0.35f, -1f),
+                workBulb.GetComponent<Renderer>(),
+                2.5f, 0.8f, 9f, 72f);
+            // Metal sheets leaning on the east storage wall.
+            foreach (float sz in new[] { 3.55f, 4.05f })
+                Box(w, new Vector3(4.72f, 0.62f, sz),
+                    new Vector3(0.06f, 1.25f, 0.45f), steel, false,
+                    new Vector3(0f, 0f, 12f));
         }
 
         private Texture2D StarkCrateTexture()
@@ -1845,10 +2011,10 @@ namespace IronManGame
             // Reference palette: warm tan/brown faceted rock,
             // darker grey edges. No noise texture on the cave
             // mats — flat colour + flat normals = low-poly facets.
-            Material rock = Mat(new Color(0.34f, 0.29f, 0.24f), 1f);
-            Material rockDark = Mat(new Color(0.22f, 0.20f, 0.18f), 1f);
-            Material wetRock = Mat(new Color(0.25f, 0.21f, 0.17f), 0.38f);
-            Material floor = Mat(new Color(0.32f, 0.27f, 0.22f), 1f);
+            Material rock = Mat(new Color(0.27f, 0.23f, 0.19f), 1f);
+            Material rockDark = Mat(new Color(0.16f, 0.15f, 0.14f), 1f);
+            Material wetRock = Mat(new Color(0.19f, 0.16f, 0.13f), 0.38f);
+            Material floor = Mat(new Color(0.25f, 0.21f, 0.17f), 1f);
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
             // Tunnel z -4.6..-12.9: Blender arched tube, bore
@@ -1895,14 +2061,8 @@ namespace IronManGame
                     tunnelBulb.GetComponent<Renderer>(),
                     2.6f, 0.9f, 9f, 86f);
             }
-            if (InteriorPropsEnabled)
-            foreach (Vector3 p in new[]
-            {
-                new Vector3(-1.18f, 0.4f, -6.9f), new Vector3(1.18f, 0.4f, -9.4f),
-                new Vector3(-1.18f, 0.4f, -11.6f)
-            })
-                Box(w, p, Vector3.one * 0.8f, crate, true,
-                    new Vector3(0f, 0f, 0f));
+            // v0.1.23: no crates in the tunnel — the 4 m bore
+            // stays completely clear cave -> daylight pad.
 
             // Escape pad on the outside ledge (z=-14.6).
             // No primitive collider here: Unity's cylinder
@@ -2100,7 +2260,7 @@ namespace IronManGame
         private void BuildTurrets()
         {
             foreach (Vector3 p in new[]
-                { new Vector3(-1.05f, 0f, -8.2f), new Vector3(1.05f, 0f, -11f) })
+                { new Vector3(-1.48f, 0f, -8.2f), new Vector3(1.48f, 0f, -11f) })
             {
                 var node = new GameObject("Turret");
                 node.transform.SetParent(_world, false);

@@ -1,4 +1,28 @@
-# Iron Man Game — Unity Port v0.1.22
+# Iron Man Game — Unity Port v0.1.23
+
+## v0.1.23 — the cave from Iron Man 1 (film-inspired)
+
+- Tucker: "THE CAVE FROM IRON MAN 1". Cave rebuilt in
+  Blender (`Tools/blender_cave.py`) as an original homage —
+  no Marvel assets. Darker rough faceted rock, buttress
+  ribs, alcove lintels over the workshop/cot/storage,
+  worn floor slabs, rubble corners, dense stalactites,
+  skylight shaft kept. Chamber 10x10 m, vault ~4.9 m;
+  model 16,843 verts / 25,620 tris, 4 submeshes.
+- Interior furnished again (`InteriorPropsEnabled = true`):
+  workbench, suit-assembly frame with chains/hooks, brick
+  forge + anvil, generator + battery, Stark Industries
+  crates, barrels, cot + lantern, shelves, suit stands,
+  pickups and tunnel turrets (hugging the walls) return —
+  quest is playable again.
+- New film dressing: overhead cable runs to the hanging
+  work lamps, welding gas tanks, red tool chest, leaning
+  armour plates, blueprints, workshop stool, floor cable
+  coils, tripod work light aimed at the suit frame.
+- Tunnel unchanged and clear: 4.0 x 3.8 m arched bore,
+  wall lamps to the daylight pad; tunnel crates removed
+  so nothing blocks the bore. Particles stay removed;
+  v0.1.22 lamp lighting unchanged.
 
 ## v0.1.22 — brand-new lamp lighting
 

@@ -17,8 +17,14 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.22";
+        public const string Version = "0.1.23";
 
+        // v0.1.23 (Tucker: "THE CAVE FROM IRON MAN 1"):
+        // film-inspired cave rebuilt in Blender (dark rough
+        // rock, workshop alcove, forge, hanging lamps, Stark
+        // crates, cot, generator, suit frame, lamp tunnel to
+        // daylight pad). Original homage, no Marvel assets.
+        // Interior furnished again; particles stay removed.
         // v0.1.22 (Tucker: "build brand new lighting for
         // the lamps"): LampLighting.cs replaces the old
         // procedural lamp/sconce registration entirely.
@@ -31,7 +37,7 @@ namespace IronManGame
         // do not spawn. Systems stay in code for re-adding;
         // flip this to true to restore the furnished cave.
         // Quest build stages stall without pickups by design.
-        private static readonly bool InteriorPropsEnabled = false;
+        private static readonly bool InteriorPropsEnabled = true;
         // v0.1.22 (Tucker: "remove it" / "the particles"):
         // no particle effects anywhere in cave/tunnel — no
         // dust motes, haze sheets, sparks, flame/smoke/

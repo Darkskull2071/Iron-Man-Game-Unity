@@ -1,4 +1,8 @@
-# Iron Man Game cave sculpt (Blender headless, v0.1.21).
+# Iron Man Game cave sculpt (Blender headless, v0.1.23).
+# Film-inspired original homage (Tucker: 'THE CAVE FROM
+# IRON MAN 1'): rough dark rock chamber, workshop alcove,
+# forge/storage/cot zones, hanging lamps, lamp tunnel out.
+# No Marvel assets; all geometry authored here.
 # Chamber authored in the old 44x38 layout and non-uniformly
 # scaled to 10x10 m (SX/SZ/SY below). The TUNNEL (v0.1.21,
 # Tucker: "tunnel isnt fixed make a tunnel in blender") is
@@ -29,10 +33,10 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 MATS = {}
 # Reference art direction (Tucker, Dec 26): low-poly faceted
 # warm tan/brown rock, darker grey at edges, warm floor.
-for name, col in [("rock", (0.34, 0.29, 0.24, 1)),
-                  ("rockDark", (0.22, 0.20, 0.18, 1)),
-                  ("wetRock", (0.25, 0.21, 0.17, 1)),
-                  ("floor", (0.32, 0.27, 0.22, 1))]:
+for name, col in [("rock", (0.27, 0.23, 0.19, 1)),
+                  ("rockDark", (0.16, 0.15, 0.14, 1)),
+                  ("wetRock", (0.19, 0.16, 0.13, 1)),
+                  ("floor", (0.25, 0.21, 0.17, 1))]:
     m = bpy.data.materials.new(name)
     m.diffuse_color = col
     MATS[name] = m
@@ -72,7 +76,7 @@ def floor_y(x, z):
 def wall_disp(u, y, seed, half):
     # Sculpted relief, kept in a 0.3..0.72 band so sconces/props
     # authored against the v0.1.15 shell stay seated.
-    d = 0.52 + fbm(u, y, seed, seed) * 0.34
+    d = 0.60 + fbm(u, y, seed, seed) * 0.44
     d *= 0.55 + 0.45 * min(1.0, y / 1.8)
     d *= 0.45 + 0.55 * min(1.0, (half - abs(u)) / 2.0)
     return d
@@ -342,7 +346,7 @@ def cone(name, cx, cy, cz, radius, height, point_down, mat, seed):
     make_piece(name, verts, faces, uvs, mat, weights)
 
 n_tite = 0
-for i in range(72):
+for i in range(96):
     x, z = random.uniform(-20.5, 20.5), random.uniform(-17.5, 17.5)
     if -5 < x < 2.5 and 5 < z < 12:
         continue
@@ -449,6 +453,51 @@ box_piece("RampEast", (14.9, 0.55, 2), (3.4, 0.24, 3), ('z', 21))
 box_piece("WakePlatform", (7, 0.25, 16), (11, 0.5, 5), ('z', 0))
 box_piece("WakeRamp", (7, 0.18, 12.9), (4, 0.22, 2.6), ('x', 11))
 
+
+# --- film-cave rock dressing in FINAL metres (v0.1.23) ---
+# Buttress ribs, alcove lintels and worn floor slabs hug the
+# walls / lie flat, so spawn->workshop->tunnel paths and the
+# tunnel bore stay completely clear. Weight 0 via piece_final.
+for sx in (-1, 1):
+    for rz in (-3.3, 0.7, 3.7):
+        final_box("WallRib", (sx * 4.62, 2.15, rz),
+                  (0.76, 4.3, 0.85), "rockDark")
+    final_box("NorthRib", (sx * 3.25, 2.15, -4.68),
+              (0.85, 4.3, 0.64), "rockDark")
+    final_box("SouthRib", (sx * 3.85, 2.15, 4.68),
+              (0.85, 4.3, 0.64), "rockDark")
+# Alcove lintels over workshop (NW) and cot (SE) zones.
+final_box("WorkshopLintel", (-2.7, 3.72, -4.68),
+          (4.6, 0.62, 0.64), "rock")
+final_box("CotLintel", (3.1, 3.62, 4.68),
+          (3.4, 0.62, 0.64), "rock")
+final_box("StorageLintel", (4.68, 3.55, -1.6),
+          (0.64, 0.62, 3.6), "rock")
+# Worn stone slabs: centre path + workshop floor.
+for rz in (3.1, 1.2, -0.7, -2.6):
+    final_box("PathSlab", (0.0, 0.025, rz),
+              (2.3, 0.05, 1.65), "floor")
+final_box("WorkshopSlab", (-2.65, 0.02, -3.15),
+          (4.7, 0.04, 3.3), "floor")
+final_box("ForgeSlab", (-3.75, 0.02, -1.9),
+          (2.2, 0.04, 2.8), "floor")
+# Rubble mounds tucked into corners (authored-space cones).
+for i, (fx, fz, fh) in enumerate([
+        (-4.45, -4.45, 0.55), (4.5, 4.5, 0.5),
+        (-4.55, 3.2, 0.42), (4.55, -3.9, 0.45),
+        (2.35, -4.55, 0.38), (-2.2, 4.55, 0.4)]):
+    cone("Rubble", fx / SX, (fh / 2) / SY, fz / SZ,
+         0.55 / SX, fh / SY, False, "rockDark", 41.0 + i * 3.3)
+# Dense stalactite clusters over the workshop/storage edges,
+# kept clear of the skylight (x -0.28, z 2.24) and lamp cables.
+for i, (fx, fz) in enumerate([
+        (-4.2, -4.2), (-3.4, -4.5), (-1.6, -4.5), (4.3, -3.6),
+        (4.5, -1.2), (4.4, 1.4), (-4.5, 0.4), (-4.4, 3.6),
+        (2.2, 4.5), (-2.6, 4.5), (3.9, 4.3), (-4.3, -3.1)]):
+    fh = 0.75 + (i % 4) * 0.18
+    cone("FilmStalactite", fx / SX, (4.55 - fh / 2) / SY, fz / SZ,
+         0.30 / SX, fh / SY, True, "rockDark", 67.0 + i * 2.9)
+
 # --- join everything into ONE model ---
 bpy.ops.object.select_all(action='DESELECT')
 for ob in pieces:
@@ -506,11 +555,11 @@ bpy.ops.wm.obj_export(filepath=OUT_OBJ, export_selected_objects=False,
 # (WorldBuilder overrides with its own cave materials).
 with open(OUT_OBJ) as f:
     obj_text = f.read()
-header = ("# cave - Blender-sculpted faceted dark cave model (v0.1.21, 10x10 chamber, arched tunnel tube 4.0x3.8m to outside)\n"
-          "#mat rock 0.3400 0.2900 0.2400 0\n"
-          "#mat rockDark 0.2200 0.2000 0.1800 0\n"
-          "#mat wetRock 0.2500 0.2100 0.1700 0\n"
-          "#mat floor 0.3200 0.2700 0.2200 0\n")
+header = ("# cave - Blender film-inspired cave model (v0.1.23, 10x10 chamber, workshop alcove, arched tunnel tube 4.0x3.8m to outside)\n"
+          "#mat rock 0.2700 0.2300 0.1900 0\n"
+          "#mat rockDark 0.1600 0.1500 0.1400 0\n"
+          "#mat wetRock 0.1900 0.1600 0.1300 0\n"
+          "#mat floor 0.2500 0.2100 0.1700 0\n")
 with open(OUT_OBJ, "w") as f:
     f.write(header + obj_text)
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
