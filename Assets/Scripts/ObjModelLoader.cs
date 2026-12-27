@@ -172,35 +172,17 @@ namespace IronManGame
             {
                 mesh.SetTriangles(subTris[subOrder[s]], s);
                 MatDef def = mats[subOrder[s]];
-                Shader shader = IronManGame.HdrpActive
-                    ? Shader.Find("HDRP/Lit") : null;
-                bool hdrp = shader != null;
-                if (!hdrp) shader = Shader.Find("Standard");
-                var mat = new Material(shader)
+                var mat = new Material(Shader.Find("Standard"))
                 {
-                    name = subOrder[s]
+                    name = subOrder[s],
+                    color = def.Color
                 };
                 mat.SetFloat("_Metallic", 0.25f);
-                if (hdrp)
+                mat.SetFloat("_Glossiness", 0.35f);
+                if (def.UseTexture && Colormap() != null)
                 {
-                    mat.SetColor("_BaseColor", def.Color);
-                    mat.SetFloat("_Smoothness", 0.35f);
-                    if (def.UseTexture && Colormap() != null)
-                    {
-                        mat.SetTexture("_BaseColorMap",
-                            Colormap());
-                        mat.SetColor("_BaseColor", Color.white);
-                    }
-                }
-                else
-                {
-                    mat.color = def.Color;
-                    mat.SetFloat("_Glossiness", 0.35f);
-                    if (def.UseTexture && Colormap() != null)
-                    {
-                        mat.mainTexture = Colormap();
-                        mat.color = Color.white;
-                    }
+                    mat.mainTexture = Colormap();
+                    mat.color = Color.white;
                 }
                 materials[s] = mat;
             }

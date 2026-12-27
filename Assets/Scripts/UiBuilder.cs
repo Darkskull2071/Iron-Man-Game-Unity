@@ -344,7 +344,7 @@ namespace IronManGame
                 case 0:
                     text = "OBJECTIVE: Collect power cells ("
                         + Mathf.Min(_inv["cell"], 3)
-                        + "/3), then use the base workbench [E]";
+                        + "/3), then use the cave workbench [E]";
                     break;
                 case 2:
                     text = "OBJECTIVE: Collect scrap plates ("
@@ -357,7 +357,7 @@ namespace IronManGame
                         + "/2), then finish Mark I at the workbench [E]";
                     break;
                 case 6:
-                    text = "OBJECTIVE: Mark I online - burn through the base door (north tunnel) (hold LEFT MOUSE)";
+                    text = "OBJECTIVE: Mark I online - burn through the cave door (hold LEFT MOUSE)";
                     break;
                 case 7:
                     text = "OBJECTIVE: Escape through the tunnel to daylight. Mind the turrets!";

@@ -32,18 +32,20 @@ namespace IronManGame
     /// </summary>
     public class PostFX : MonoBehaviour
     {
-        // v0.1.12 (Tucker's checklist values): threshold 1.1,
-        // intensity ~0.2 — only sun disc / reactor / flame
-        // cores / monitor glow bleed, lanterns stop clipping
-        // into flat blobs.
-        public float Threshold = 1.1f;
+        // v0.1.11 balance pass: threshold 0.80 -> 0.95 and
+        // intensity down, so only true highlights (sun disc,
+        // reactor, flame cores) bloom instead of every lamp
+        // blowing out against a near-black cave.
+        public float Threshold = 0.95f;
         public float SoftKnee = 0.55f;
-        public float BloomIntensity = 0.22f;
-        // Exposure up a touch + contrast down (v0.1.12) so
-        // shadows open up; ACES still rolls highlights off.
-        public float Exposure = 1.36f;
-        public float Saturation = 1.02f;
-        public float Contrast = 1.0f;
+        public float BloomIntensity = 0.45f;
+        // v0.1.9: 1.10 -> 1.25; v0.1.10: -> 1.35; v0.1.11:
+        // -> 1.28, slightly down because the ambient/sconce
+        // lift does the cave work now and the shaft/sun patch
+        // must not double-lift into blowout.
+        public float Exposure = 1.28f;
+        public float Saturation = 1.08f;
+        public float Contrast = 1.05f;
         public float Vignette = 0.28f;
         public int Levels = 4;        // F2 tier sets 3 / 4 / 5
         public bool Fxaa = true;
@@ -55,28 +57,12 @@ namespace IronManGame
         public float SunVisibility = 1f; // elevation fade 0..1
         public int ShaftSamples = 48;    // F2: 24 / 48 / 64
 
-        // SSAO (v0.1.12): half-res depth-based ambient
-        // occlusion so rocks/crates/props get contact shadows
-        // and stop floating. 0 = off (F2 Low).
-        public int AoSamples = 12;       // F2: 0 / 12 / 20
-        public float AoIntensity = 0.55f;
-        public float AoRadius = 0.65f;   // metres
-
         private Material _material;
         private Camera _camera;
         private bool _failed;
 
         private void Awake()
         {
-            // HDRP has its own post stack (Volume: ACES, bloom,
-            // SSAO, vignette) and does not call OnRenderImage;
-            // this built-in-RP effect stands down.
-            if (IronManGame.HdrpActive)
-            {
-                _failed = true;
-                enabled = false;
-                return;
-            }
             Shader shader = Resources.Load<Shader>("Shaders/PostFX");
             if (shader == null || !shader.isSupported)
             {
@@ -95,8 +81,6 @@ namespace IronManGame
                 // to the prefilter instead of clipping at white.
                 cam.allowHDR = true;
                 cam.allowMSAA = true;
-                // Depth texture for SSAO (v0.1.12).
-                cam.depthTextureMode |= DepthTextureMode.Depth;
             }
         }
 
@@ -211,44 +195,11 @@ namespace IronManGame
                 }
             }
 
-            // SSAO (pass 5) at half res + 4-tap blur (pass 6).
-            // Skipped on F2 Low (AoSamples 0); composite then
-            // reads intensity 0 and the scene is untouched.
-            // v0.1.13 guard: never Blit a pass the shader does
-            // not have (stale shader file = invalid pass error).
-            RenderTexture ao = null;
-            RenderTexture aoBlur = null;
-            if (AoSamples > 0 && _camera != null
-                && _material.passCount > 6)
-            {
-                int aw = Mathf.Max(2, src.width / 2);
-                int ah = Mathf.Max(2, src.height / 2);
-                ao = Temp(aw, ah);
-                aoBlur = Temp(aw, ah);
-                float tanHalf = Mathf.Tan(
-                    _camera.fieldOfView * 0.5f * Mathf.Deg2Rad);
-                // x tanHalfFov, y aspect, z radius, w samples
-                _material.SetVector("_AoParams", new Vector4(
-                    tanHalf, (float)src.width / src.height,
-                    AoRadius, AoSamples));
-                _material.SetVector("_AoParams2", new Vector4(
-                    _camera.farClipPlane, 0.025f, 0f, 0f));
-                SetTexelSize(src);
-                Graphics.Blit(src, ao, _material, 5);
-                _material.SetVector("_TexelSize", new Vector4(
-                    1f / aw, 1f / ah, aw, ah));
-                Graphics.Blit(ao, aoBlur, _material, 6);
-            }
-
             // Composite + grade (pass 3): scene + bloom + god
             // rays, all pre-ACES so highlights roll off.
             _material.SetTexture("_BloomTex", chain[0]);
             _material.SetTexture("_ShaftTex",
                 shaft != null ? shaft : chain[0]);
-            _material.SetTexture("_AoTex",
-                aoBlur != null ? aoBlur : chain[0]);
-            _material.SetFloat("_AoIntensity",
-                aoBlur != null ? AoIntensity : 0f);
             _material.SetFloat("_ShaftIntensity",
                 shaftIntensity);
             _material.SetFloat("_BloomIntensity", BloomIntensity);
@@ -267,9 +218,6 @@ namespace IronManGame
                 RenderTexture.ReleaseTemporary(chain[i]);
             if (shaft != null)
                 RenderTexture.ReleaseTemporary(shaft);
-            if (ao != null) RenderTexture.ReleaseTemporary(ao);
-            if (aoBlur != null)
-                RenderTexture.ReleaseTemporary(aoBlur);
         }
     }
 }

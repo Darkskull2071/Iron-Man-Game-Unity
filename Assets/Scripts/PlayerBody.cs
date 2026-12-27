@@ -1,4 +1,3 @@
-#pragma warning disable CS0162 // dormant body code below
 using System.Collections.Generic;
 using UnityEngine;
 

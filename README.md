@@ -1,157 +1,4 @@
-# Iron Man Game — Unity Port v0.1.18
-
-## v0.1.18
-
-**GPU fire particles (HDRP).** The compute-simulated forge fire
-(ForgeFire.compute: buoyancy, sway, taper, respawn, embers) stood
-down under HDRP since v0.1.12 because its billboard shader was
-built-in-RP only; the CPU ParticleSystem fire ran instead. Now
-Assets/Resources/Shaders/ForgeFireHDRP.shader renders the same
-particle buffer as instanced billboards in an HDRP ForwardOnly
-transparent pass — same procedural teardrop sprite and
-white-yellow -> orange -> deep-red ramp, intensity scaled for
-HDRP exposure so cores clear the 1.1 bloom threshold. Counts by
-F2 tier unchanged (Low 768 / Medium 3072 / High 6144, the
-v0.1.11 anti-white-egg tuning). CPU fire still disables only
-after GPU init succeeds, and returns automatically if the shader
-or compute fails to load. No new packages — nothing extra to
-import on update. Also: FindObjectsOfType deprecation and
-PlayerBody unreachable-code warnings cleaned up.
-
-## v0.1.17
-
-**Hotfix: input handling.** The minimal ProjectSettings.asset
-shipped in v0.1.16 let Unity default active Input handling to
-the Input System package, but the game reads legacy
-UnityEngine.Input — Console flooded with InvalidOperationException
-and controls were dead. Now `m_ActiveInputHandler: 2` (Both:
-legacy Input + Input System package, which HDRP depends on),
-enforced on editor load by Assets/Editor/LinearColorSpace.cs
-via SerializedObject (no public PlayerSettings setter exists).
-ProjectSettings also explicit now: product/company name,
-1920x1080, fullscreen, run in background. Unity may ask to
-restart the editor after the input-handler change — say yes.
-Also fixes two v0.1.16 compile errors where inline comments
-ate punctuation (HdrpSetup.cs missing comma, WorldBuilder.cs
-commented-out closing paren); project swept for the pattern.
-
-## v0.1.16
-
-**Linear color space + new tunnel cave base.** Root cause of the
-dark HDRP lighting found in the Console: "HDRP doesn't support
-Gamma mode" — the project had no ProjectSettings.asset and
-defaulted to Gamma. Now ships ProjectSettings.asset with
-`m_ActiveColorSpace: 1` (Linear) plus an editor script that
-forces Linear on load and clears the deprecated Procedural Sky.
-Lighting re-tuned down to sane HDRP values for Linear (fixed
-EV 7.0, point scale 400 cd/unit, spot 6,000 cd, flashlight
-2,500 cd, slate ambient back to scale). Unity will reimport
-assets once after the update; restart the editor if prompted.
-
-**New cave from Tucker's tunnel model** (modular tunnel kit,
-GLB converted to OBJ modules in Assets/Models/tunnel_*.obj;
-credit: tunnel model provided by Tucker). Layout: door straight
--> crossroads with scrap/fuel side chambers -> hall with
-workbench + reactor dock -> main chamber (spawn) with ONE
-Mark I suit bay, forge alcove and storage alcove. The full
-v0.1.12 cave treatment carried over: PBR stone/floor maps,
-wet-rock smoothness, sconces + hanging lamps, forge fire +
-embers, dust motes, shaft spot + volumetric fog, puddles, dirt
-decals, rubble/scree, cables, crates/props, holo-blue emissive
-accents, reflection probe, slate ambient + bounce fills.
-Static MeshColliders per module; procedural cave kept as
-fallback if the model fails to load. Quest flow unchanged
-(reactor -> Mark I -> escape -> Mark II/III outside -> rings
--> beacon).
-
-**Roadmap:** a house area later for building/displaying
-Mark II/III (the cave base keeps only the Mark I bay).
-
-## v0.1.15
-
-**Hotfix: HDRP lighting round 2.** v0.1.14 was still far too
-dark (sconce pools visible, cave black, no shaft). Overshoot
-this time: FIXED exposure EV 4.25 as primary (automatic may not
-have applied), point-light scale 300 → 900 cd per authored unit
-(sconces ~1,530 cd), crack spot 6,000 → 20,000 cd, flashlight
-8,000 cd, slate ambient another ~3x, indirect multiplier 2.5,
-bounce fills stronger/wider, emissive intensity up, rock albedo
-lightened. Volume override field names now try candidate
-fallbacks per parameter (HDRP 17 name shifts) and the Console
-logs which names landed. Cloud type corrected to volumetric.
-
-## v0.1.14
-
-**Hotfix: HDRP exposure/lighting.** First HDRP run on the Ally
-was essentially black (only particles visible): fixed exposure
-EV 9.5 plus dim physical lights (sun 15,000 lux, sconces ~94 cd)
-is far too dark for a cave. Now: automatic exposure clamped
-EV 3.5–11 (fixed fallback EV 6.5), sun 90,000 lux, moon 900,
-point-light scale 55 → 300 cd per authored unit (sconces
-~510 cd), crack spot 6,000 cd, flashlight 2,500 cd, slate
-ambient scaled up ~5x, indirect multiplier 1.8. Camera volume
-layer mask forced to Everything so the global Volume cannot be
-ignored. Reflection misses in HDRP setup are now logged to the
-Console by name, and any missing-script components are logged
-with their GameObject names (scene GUIDs verified: Main.unity
-only references IronManGame, matching its .meta). Built-in
-fallback path unchanged.
-
-## v0.1.13
-
-**Hotfix: SSAO shader passes.** The v0.1.12 push missed the
-updated `PostFX.shader`, so the built-in fallback path Blitted
-SSAO passes 5/6 into a 5-pass shader ("Invalid pass number").
-The 7-pass shader (SSAO + blur) now ships, and PostFX.cs guards
-on `material.passCount` so a stale shader can never error again.
-HDRP path unchanged (native SSAO). Keep importing HDRP; this
-hotfix auto-updates like any other.
-
-## v0.1.12
-
-**HDRP migration + cinematic polish.** The game now runs on
-HDRP (High Definition Render Pipeline) 17.0.3, tuned for the
-ROG Ally Z1 at 1080p/60 (Medium): no ray tracing, MSAA off
-with TAA, modest shadow atlas, half-budget volumetric fog.
-Tucker's call, delivered in this update with no separate
-branch.
-
-**After the update installs — do this:**
-1. Stop Play.
-2. Unity will download and import the HDRP package (this is a
-   large download; give it time on a slow connection). Let it
-   finish compiling.
-3. Restart the Unity editor (close and reopen the project) so
-   the pipeline switch is clean.
-4. Open `Assets/Scenes/Main.unity`, press Play. Title should
-   read Version 0.1.12.
-If HDRP has not imported yet, the game still runs on the old
-built-in renderer as a fallback — restart after import to get
-HDRP. The Console logs "HDRP active" when it is on.
-
-**How it works:** `Assets/Scripts/HdrpSetup.cs` creates the
-HDRP pipeline asset and a global Volume in code (reflection,
-so scripts compile before/during package import): Physically
-Based Sky, native volumetric clouds, volumetric fog, ACES
-tonemapping, bloom threshold 1.1 / intensity 0.22, SSAO,
-vignette, fixed exposure, slate #101824 ambient. The cave sun
-shaft is now a local volumetric fog volume lit by the crack
-SpotLight (soft shadows) — no fake cone. Materials are
-HDRP/Lit with MaskMap-packed PBR (wet rock smoothness base
-~0.6, map-modulated), physical light units throughout (sun
-in lux, points in candela), one-shot box reflection probe.
-Forge fire uses the CPU particle system with HDRP particle
-shaders (the GPU compute fire's custom shader is built-in-RP
-only; sim code kept for a future rewrite). Gameplay, quest,
-HUD, updater and day/night cycle are unchanged; F2 quality
-now switches FXAA (Low) / TAA (Medium/High), sconce halves
-and fire counts.
-
-**Polish checklist included:** slate shadow fill + fake-GI
-bounce fills (no crushed blacks), god-ray artifact fixes on
-the fallback path, wet-rock glints, puddles, dirt decals,
-merged rubble/scree at stalagmite/wall bases, floor power
-cables, desaturated grey-brown rock.
+# Iron Man Game — Unity Port v0.1.11
 
 ## v0.1.11
 
@@ -501,10 +348,10 @@ A flies — both always work.
 
 ## Technical choices
 
-- **HDRP** (v0.1.12+, was built-in RP): pipeline asset and
-  Volume created in code via reflection, Ally-tuned. The
-  built-in path remains as an automatic fallback until the
-  HDRP package imports.
+- **Built-in Render Pipeline** (not URP): zero package risk when
+  authoring blind, and it runs well on an M2 Air / ROG Ally. Lighting
+  is real-time: one shadow-casting sun + point/spot fills, trilight
+  ambient so the cave is moody, never pitch black.
 - **Models**: Unity has no built-in glTF importer, so the Kenney GLBs
   were converted to OBJ (in `Assets/Models/`, plus runtime copies in
   `Assets/Resources/Models/*.obj.txt`) and loaded by a small runtime
@@ -523,9 +370,8 @@ A flies — both always work.
   build can't overwrite itself while running, so there the UPDATE
   button opens the download page. The Godot version lives in the
   separate Iron-man-game repo; this repo is the Unity port.
-- HDRP provides volumetric fog/clouds, bloom and SSAO. The
-  custom built-in shaders (PostFX, sky, light shaft, GPU fire)
-  only run on the fallback path.
+- No volumetric fog / bloom / SSAO (those were Godot Forward+
+  features). The sun beam uses dust particles + a spot pool instead.
 - This port was written and statically verified without a Unity
   install in the build environment — first Play press is the real
   test. If the Console shows errors, screenshot them and they'll get

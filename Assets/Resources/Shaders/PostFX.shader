@@ -11,8 +11,6 @@ Shader "IronMan/PostFX"
     //       tonemap, saturation/contrast, vignette, light FXAA
     //   4 = god rays (v0.1.11): bright-pass occlusion mask +
     //       radial blur toward the sun screen position
-    //   5 = SSAO (v0.1.12): half-res depth ambient occlusion
-    //   6 = SSAO blur (4-tap)
     // Lives in Resources so code can load it in editor and build.
     Properties
     {
@@ -162,8 +160,6 @@ Shader "IronMan/PostFX"
 
             sampler2D _BloomTex;
             sampler2D _ShaftTex;
-            sampler2D _AoTex;
-            float _AoIntensity;
             float _ShaftIntensity;
             float _BloomIntensity;
             float _Exposure;
@@ -230,12 +226,6 @@ Shader "IronMan/PostFX"
                     }
                 }
 
-                // SSAO contact shadows (v0.1.12): multiply the
-                // scene before bloom/rays are added so emissive
-                // glow is not occluded.
-                float ao = tex2D(_AoTex, uv).r;
-                scene *= lerp(1.0, ao, _AoIntensity);
-
                 float3 bloom = tex2D(_BloomTex, uv).rgb;
                 if (_IsLinear < 0.5)
                     bloom = pow(max(bloom, 0.0), 2.2);
@@ -253,15 +243,6 @@ Shader "IronMan/PostFX"
                 float grey = Luminance(color);
                 color = lerp(float3(grey, grey, grey), color,
                     _Saturation);
-
-                // Shadow lift + split toning (v0.1.12): pure
-                // black becomes dark slate-blue (#101824 family),
-                // shadows lean cool, highlights lean warm — the
-                // warm-lantern / cool-shadow cinematic contrast.
-                float lum = Luminance(color);
-                float shadowW = (1.0 - lum) * (1.0 - lum);
-                color += shadowW * float3(0.012, 0.022, 0.042);
-                color += lum * lum * float3(0.020, 0.008, -0.012);
 
                 // Vignette.
                 float2 vuv = uv * 2.0 - 1.0;
@@ -296,32 +277,19 @@ Shader "IronMan/PostFX"
             {
                 float3 c = tex2D(_MainTex, uv).rgb;
                 float lum = Luminance(c);
-                // v0.1.12: threshold raised well above lamp/
-                // sconce/fire luminance (their dotted streaks
-                // were the v0.1.11 artifact) — only sky through
-                // the crack and the sun disc pass; everything
-                // else occludes.
-                float mask = smoothstep(1.05, 1.90, lum);
-                return min(c, 1.2) * mask;
-            }
-
-            // Interleaved gradient noise for sample jitter.
-            float ShaftJitter(float2 pixel)
-            {
-                return frac(52.9829189
-                    * frac(dot(pixel,
-                        float2(0.06711056, 0.00583715))));
+                // Sky through the crack and the sun disc pass;
+                // cave rock, floor and props occlude. Threshold
+                // sits above lamp/fire glow so only daylight
+                // sources streak.
+                float mask = smoothstep(0.55, 1.25, lum);
+                return min(c, 1.5) * mask;
             }
 
             fixed4 fragShafts(v2f i) : SV_Target
             {
                 float2 delta = (i.uv - _SunScreenPos.xy)
                     * (_ShaftParams.y / _ShaftParams.x);
-                // v0.1.12: jitter the march start by up to one
-                // step per pixel — kills the dotted-circle
-                // banding the fixed steps produced.
-                float2 pos = i.uv - delta
-                    * ShaftJitter(i.uv * _TexelSize.zw);
+                float2 pos = i.uv;
                 float illumination = 1.0;
                 float3 accum = float3(0.0, 0.0, 0.0);
                 // Constant bound for D3D11; uniform breaks early
@@ -337,125 +305,6 @@ Shader "IronMan/PostFX"
                 accum *= _ShaftParams.w / _ShaftParams.x
                     * 24.0;
                 return fixed4(accum * _SunColor.rgb, 1.0);
-            }
-            ENDCG
-        }
-
-        // ---- Pass 5: SSAO (v0.1.12) ---------------------------
-        // Half-res screen-space ambient occlusion from the depth
-        // texture. View position is reconstructed from linear
-        // eye depth + a pinhole ray (camera looks down +Z in
-        // this reconstruction); the normal comes from screen
-        // derivatives of that position. Hemisphere kernel
-        // directions are hash-generated per sample and rotated
-        // per pixel by interleaved gradient noise, then a blur
-        // pass (6) smooths the result. Sky (far depth) is
-        // unoccluded. Contact shadows under rocks/crates/props
-        // so nothing floats.
-        Pass
-        {
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment fragAo
-            #pragma target 3.0
-
-            sampler2D _CameraDepthTexture;
-            // x tanHalfFov, y aspect, z radius (m), w samples
-            float4 _AoParams;
-            // x far plane, y bias (m)
-            float4 _AoParams2;
-
-            float AoHash(float n)
-            {
-                return frac(sin(n) * 43758.5453);
-            }
-
-            float3 ViewPos(float2 uv)
-            {
-                float depth = LinearEyeDepth(
-                    tex2D(_CameraDepthTexture, uv).r);
-                float2 ndc = uv * 2.0 - 1.0;
-                // Note: Blit uv origin matches the depth texture
-                // sampling convention used by Unity image effects
-                // on D3D/Metal via _MainTex; depth is sampled
-                // with the same uv.
-                return float3(
-                    ndc.x * _AoParams.x * _AoParams.y,
-                    ndc.y * _AoParams.x,
-                    1.0) * depth;
-            }
-
-            fixed4 fragAo(v2f i) : SV_Target
-            {
-                float3 pos = ViewPos(i.uv);
-                if (pos.z > _AoParams2.x * 0.98)
-                    return fixed4(1.0, 1.0, 1.0, 1.0);
-                float3 dx = ddx(pos);
-                float3 dy = ddy(pos);
-                float3 normal = normalize(cross(dx, dy));
-                // Face the camera (view dir is +Z here).
-                if (normal.z > 0.0) normal = -normal;
-
-                float jitter = frac(52.9829189
-                    * frac(dot(i.uv * _TexelSize.zw,
-                        float2(0.06711056, 0.00583715))));
-                float occlusion = 0.0;
-                for (int s = 0; s < 20; s++)
-                {
-                    if (s >= (int)_AoParams.w) break;
-                    float h1 = AoHash(s * 12.9898 + jitter * 78.233);
-                    float h2 = AoHash(s * 26.651 + jitter * 41.7);
-                    float h3 = AoHash(s * 5.398 + jitter * 19.19);
-                    // Random direction, biased toward the normal
-                    // hemisphere; nearer samples weigh more.
-                    float3 dir = normalize(float3(
-                        h1 * 2.0 - 1.0, h2 * 2.0 - 1.0,
-                        h3 * 2.0 - 1.0));
-                    if (dot(dir, normal) < 0.0) dir = -dir;
-                    float scale = lerp(0.15, 1.0,
-                        (float)s / max(_AoParams.w, 1.0));
-                    float3 samplePos = pos
-                        + dir * _AoParams.z * scale;
-                    // Project back to uv.
-                    float2 sampleUv = float2(
-                        samplePos.x / (samplePos.z
-                            * _AoParams.x * _AoParams.y),
-                        samplePos.y / (samplePos.z
-                            * _AoParams.x)) * 0.5 + 0.5;
-                    if (sampleUv.x < 0.0 || sampleUv.x > 1.0
-                        || sampleUv.y < 0.0 || sampleUv.y > 1.0)
-                        continue;
-                    float sampleDepth = LinearEyeDepth(tex2D(
-                        _CameraDepthTexture, sampleUv).r);
-                    float rangeCheck = smoothstep(0.0, 1.0,
-                        _AoParams.z
-                        / max(abs(pos.z - sampleDepth), 0.001));
-                    occlusion += (sampleDepth
-                        < samplePos.z - _AoParams2.y
-                        ? 1.0 : 0.0) * rangeCheck;
-                }
-                float ao = 1.0 - occlusion / max(_AoParams.w, 1.0);
-                return fixed4(ao, ao, ao, 1.0);
-            }
-            ENDCG
-        }
-
-        // ---- Pass 6: SSAO blur --------------------------------
-        Pass
-        {
-            CGPROGRAM
-            #pragma vertex vert
-            #pragma fragment fragAoBlur
-
-            fixed4 fragAoBlur(v2f i) : SV_Target
-            {
-                float2 d = _TexelSize.xy;
-                float ao = tex2D(_MainTex, i.uv).r * 0.4
-                    + tex2D(_MainTex, i.uv + d * float2(1, 0)).r * 0.15
-                    + tex2D(_MainTex, i.uv - d * float2(1, 0)).r * 0.15
-                    + tex2D(_MainTex, i.uv + d * float2(0, 1)).r * 0.15
-                    + tex2D(_MainTex, i.uv - d * float2(0, 1)).r * 0.15;
-                return fixed4(ao, ao, ao, 1.0);
             }
             ENDCG
         }
