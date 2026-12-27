@@ -93,6 +93,9 @@ namespace IronManGame
             float sunsetFactor = (1f - SStep(0.05f, 0.38f, elevSin))
                 * SStep(-0.12f, 0.0f, elevSin);
             float nightFactor = 1f - dayFactor;
+            // Lamp system eases intensity with the clock
+            // (v0.1.22): stronger at night, calmer by day.
+            _lampDayFactor = dayFactor;
 
             Color zenith = Palette(
                 new Color(0.008f, 0.012f, 0.032f),

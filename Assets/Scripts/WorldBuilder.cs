@@ -657,6 +657,8 @@ namespace IronManGame
             int maxParticles, float coneAngle = 25f, float gravity = 0f,
             bool loop = true, Vector3 rot = default(Vector3))
         {
+            // Particles removed (v0.1.22): spawn nothing.
+            if (!ParticlesEnabled) return null;
             var go = new GameObject("Particles");
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
@@ -791,6 +793,8 @@ namespace IronManGame
             _camera.farClipPlane = 420f;
             _camera.fieldOfView = 72f;
             _camera.allowHDR = true; // v0.1.7 bloom prefilter
+            // Lamp glow/cone soft depth fade (v0.1.22).
+            _camera.depthTextureMode |= DepthTextureMode.Depth;
             _postFx = camGo.AddComponent<PostFX>();
             camGo.AddComponent<AudioListener>();
 
@@ -1134,14 +1138,11 @@ namespace IronManGame
                 Cone(w, p + Vector3.up * 0.16f, 0.34f, 0.28f,
                     Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
                     pointDown: false);
-                Sphere(w, p, 0.15f,
-                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.0f))
-                    .GetComponent<Renderer>().shadowCastingMode =
-                    ShadowCastingMode.Off;
-                RegisterProcLight(PointLight(w,
-                    p + Vector3.down * 0.35f,
-                    new Color(1f, 0.82f, 0.55f), 1.85f, 10f),
-                    0.05f, 24f);
+                GameObject bulbGo = Sphere(w, p, 0.15f,
+                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.0f));
+                AddLamp(LampKind.HangingLamp, p, Vector3.down,
+                    bulbGo.GetComponent<Renderer>(),
+                    2.6f, 0.85f, 10f, 78f);
             }
 
             // Workshop zone (north-west): bench, suit frame,
@@ -1346,14 +1347,13 @@ namespace IronManGame
                     0.7f, Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
                 Cone(w, new Vector3(lx, 2.48f, -2.85f), 0.42f,
                     0.36f, shade, pointDown: false);
-                Sphere(w, new Vector3(lx, 2.34f, -2.85f), 0.13f,
-                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.2f))
-                    .GetComponent<Renderer>().shadowCastingMode =
-                    ShadowCastingMode.Off;
-                RegisterProcLight(PointLight(w,
-                    new Vector3(lx, 2.18f, -2.85f),
-                    new Color(1f, 0.80f, 0.52f), 1.7f, 8f),
-                    0.04f, 38f);
+                GameObject frameBulb = Sphere(w,
+                    new Vector3(lx, 2.34f, -2.85f), 0.13f,
+                    Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.2f));
+                AddLamp(LampKind.HangingLamp,
+                    new Vector3(lx, 2.34f, -2.85f), Vector3.down,
+                    frameBulb.GetComponent<Renderer>(),
+                    2.4f, 0.8f, 8.5f, 82f);
             }
         }
 
@@ -1479,20 +1479,17 @@ namespace IronManGame
             return tex;
         }
 
-        /// <summary>Cave wall lights (v0.1.8): warm sconces mounted
-        /// in the rock walls — 8 around the cave, 2 in the tunnel.
-        /// Each is a dark metal backplate + arm + cone shade with an
-        /// emissive bulb (2.2x since v0.1.11, was 2.8x) and a
-        /// shadowless warm PointLight (range 11 since v0.1.11,
-        /// was 7.5 — pools were tiny) pooling light on
-        /// the wall/floor. Flicker runs in UpdateAmbientFx; F2 Low
-        /// disables half the lights (bulbs stay emissive). Order is
-        /// round-robin by wall so the Low half still covers all
-        /// four cave walls. Placement avoids the door (x +-2 north),
-        /// forge chimney (east z=-6.5), generator (west z=-0.6) and
-        /// quest anchors; housings sit proud of the flat wall faces
-        /// (cave x +-15 / z +-13, tunnel x +-4) so random wall-rock
-        /// decor reads as the sconce being set into the rock.</summary>
+        /// <summary>Cave + tunnel wall sconces. Fixtures are
+        /// dark metal backplate + arm + cone shade + emissive
+        /// bulb; all lighting comes from the brand-new lamp
+        /// system (LampLighting.cs, v0.1.22): spot pool aimed
+        /// into the room and down, point spill, glow sprite,
+        /// volumetric cone and floor pool per sconce, nearest
+        /// lamps budgeted per F2 tier. Spots in the tunnel
+        /// (z &lt; -5) register as TunnelLamp so the alarm
+        /// override turns them red; cave spots are CaveSconce.
+        /// Order is round-robin by wall so nearest-lamp culling
+        /// still covers every side. No colliders.</summary>
         private void BuildWallLights(Transform w)
         {
             Material housing = Mat(new Color(0.16f, 0.16f, 0.18f),
@@ -1532,15 +1529,23 @@ namespace IronManGame
                     new Vector3(0.08f, 0.08f, 0.48f), housing);
                 Cone(t, new Vector3(0f, 0.24f, 0.52f), 0.27f, 0.24f,
                     housing, pointDown: false);
-                Sphere(t, new Vector3(0f, 0.09f, 0.52f), 0.11f, bulb);
+                GameObject bulbGo = Sphere(t,
+                    new Vector3(0f, 0.09f, 0.52f), 0.11f, bulb);
                 Cylinder(t, new Vector3(0f, -0.05f, 0.52f),
                     0.035f, 0.12f, housing);
                 foreach (Renderer r in
                     sconce.GetComponentsInChildren<Renderer>())
                     r.shadowCastingMode = ShadowCastingMode.Off;
-                _wallLights.Add(PointLight(t,
-                    new Vector3(0f, 0.05f, 0.68f),
-                    new Color(1f, 0.68f, 0.36f), 1.90f, 8f));
+                bool tunnel = pos.z < -5f;
+                Vector3 bulbWorld = pos + inward * 0.52f
+                    + Vector3.up * 0.09f;
+                Vector3 aim = inward * 0.55f + Vector3.down
+                    + (tunnel ? Vector3.back * 0.22f : Vector3.zero);
+                AddLamp(tunnel ? LampKind.TunnelLamp
+                        : LampKind.CaveSconce,
+                    bulbWorld, aim,
+                    bulbGo.GetComponent<Renderer>(),
+                    tunnel ? 2.5f : 2.7f, 0.9f, 9f, 84f);
             }
         }
 
@@ -1583,6 +1588,9 @@ namespace IronManGame
             ParticleSystem cpuSparks = MakeParticles(w,
                 new Vector3(-3.85f, 1.7f, -1.9f),
                 new Color(1f, 0.8f, 0.35f, 0.9f), 0.05f, 1.6f, 1.8f, 50, 18f);
+            // GPU forge fire is particles too (v0.1.22).
+            if (ParticlesEnabled)
+            {
             var gpuFireGo = new GameObject("GpuForgeFire");
             gpuFireGo.transform.SetParent(w, false);
             _gpuFire = gpuFireGo.AddComponent<GpuForgeFire>();
@@ -1590,12 +1598,15 @@ namespace IronManGame
                     new Vector3(-3.85f, 1.5f, -1.9f),
                     new Vector3(0.34f, 0f, 0.62f))) // v0.1.11: tighter spawn, flame column reads
             {
-                cpuFlames.Stop(true,
+                if (cpuFlames != null) cpuFlames.Stop(true,
                     ParticleSystemStopBehavior.StopEmittingAndClear);
-                cpuSparks.Stop(true,
+                if (cpuSparks != null) cpuSparks.Stop(true,
                     ParticleSystemStopBehavior.StopEmittingAndClear);
-                cpuFlames.gameObject.SetActive(false);
-                cpuSparks.gameObject.SetActive(false);
+                if (cpuFlames != null)
+                    cpuFlames.gameObject.SetActive(false);
+                if (cpuSparks != null)
+                    cpuSparks.gameObject.SetActive(false);
+            }
             }
             _forgeLight = PointLight(w, new Vector3(-3.0f, 1.9f, -1.9f),
                 new Color(1f, 0.62f, 0.30f), 2.1f, 8f);
@@ -1729,6 +1740,8 @@ namespace IronManGame
         private ParticleSystem MakeDust(Transform parent,
             Vector3 pos, Vector3 boxSize, int count, Color color)
         {
+            // Particles removed (v0.1.22): spawn nothing.
+            if (!ParticlesEnabled) return null;
             var go = new GameObject("DustVolume");
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
@@ -1793,6 +1806,8 @@ namespace IronManGame
         /// thins the dust and drops the sheets.</summary>
         private void BuildCaveAtmosphere(Transform w)
         {
+            // Dust motes + haze sheets removed (v0.1.22).
+            if (!ParticlesEnabled) return;
             _caveDust = MakeDust(w, new Vector3(0f, 2.2f, 0f),
                 new Vector3(9.4f, 3.6f, 9.4f), 200,
                 new Color(1f, 0.90f, 0.75f, 0.18f));
@@ -1869,14 +1884,16 @@ namespace IronManGame
                 Cone(w, new Vector3(side * 1.74f, 2.78f, z), 0.26f, 0.24f,
                     Mat(new Color(0.30f, 0.32f, 0.34f), 0.5f, 0.8f, 0f, "metal"),
                     pointDown: false);
-                Sphere(w, new Vector3(side * 1.74f, 2.62f, z), 0.13f,
-                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 2.4f))
-                    .GetComponent<Renderer>().shadowCastingMode =
-                    ShadowCastingMode.Off;
-                _tunnelLamps.Add(RegisterProcLight(PointLight(w,
-                    new Vector3(side * 1.45f, 2.45f, z),
-                    new Color(1f, 0.78f, 0.5f), 1.6f, 8f),
-                    0.04f, 36f));
+                GameObject tunnelBulb = Sphere(w,
+                    new Vector3(side * 1.74f, 2.62f, z), 0.13f,
+                    Mat(new Color(1f, 0.8f, 0.5f), 0.3f, 0f, 2.4f));
+                // Aim across/down and slightly toward the exit
+                // so pools step the player out of the tunnel.
+                AddLamp(LampKind.TunnelLamp,
+                    new Vector3(side * 1.74f, 2.62f, z),
+                    new Vector3(-side * 0.55f, -1f, -0.30f),
+                    tunnelBulb.GetComponent<Renderer>(),
+                    2.6f, 0.9f, 9f, 86f);
             }
             if (InteriorPropsEnabled)
             foreach (Vector3 p in new[]

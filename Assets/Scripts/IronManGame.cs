@@ -17,8 +17,11 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.21";
+        public const string Version = "0.1.22";
 
+        // v0.1.22 (Tucker: "build brand new lighting for
+        // the lamps"): LampLighting.cs replaces the old
+        // procedural lamp/sconce registration entirely.
         // v0.1.21 (Tucker: "tunnel isnt fixed make a tunnel
         // in blender"): tunnel rebuilt in Blender as an
         // explicit arched tube (4.0 x 3.8 m bore, flat floor,
@@ -29,6 +32,15 @@ namespace IronManGame
         // flip this to true to restore the furnished cave.
         // Quest build stages stall without pickups by design.
         private static readonly bool InteriorPropsEnabled = false;
+        // v0.1.22 (Tucker: "remove it" / "the particles"):
+        // no particle effects anywhere in cave/tunnel — no
+        // dust motes, haze sheets, sparks, flame/smoke/
+        // thruster/weld/pad particles, no GPU forge fire.
+        // MakeParticles/MakeDust spawn nothing and return
+        // null; every caller is null-guarded. Lamp glow
+        // cones/sprites/pools are meshes, not particles,
+        // and stay. Flip to true to restore particles.
+        private static readonly bool ParticlesEnabled = false;
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -137,10 +149,9 @@ namespace IronManGame
         // Opening sequence (v0.1.13): -1 = inactive.
         private float _introT = -1f;
         private int _introStage;
-        private readonly List<Light> _tunnelLamps = new List<Light>();
-        // Cave/tunnel wall sconces (v0.1.8): flickered in
-        // UpdateAmbientFx, half disabled on F2 Low.
-        private readonly List<Light> _wallLights = new List<Light>();
+        // Lamp/sconce lighting lives in LampLighting.cs
+        // (v0.1.22); _procLights above now only covers
+        // non-lamp fixtures (bounce fills, pad, machinery).
         private GameObject _door;
         private Renderer _doorRenderer;
         private float _doorHp = 120f;
@@ -447,22 +458,11 @@ namespace IronManGame
                 _forgeLight.intensity = 2.1f + Mathf.Sin(Time.time * 11f) * 0.28f
                     + Mathf.Sin(Time.time * 23f + 1.3f) * 0.12f
                     + Random.Range(-0.06f, 0.06f);
-            // Wall sconces (base 1.15 -> 1.70 in v0.1.11 so
-            // pools overlap walls/floor): gentle per-light
-            // flicker, phase-offset so they never pulse in unison.
-            for (int i = 0; i < _wallLights.Count; i++)
-            {
-                _wallLights[i].intensity = 1.90f
-                    + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
-                    + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
-                // Distance cull (v0.1.13) + F2 Low half.
-                float wd = Vector3.Distance(
-                    _player.transform.position,
-                    _wallLights[i].transform.position);
-                _wallLights[i].enabled = wd < 42f
-                    && (_qualityLevel > 0 || i % 2 == 0);
-            }
-            // Procedural fixture lights: per-fixture flicker,
+            // Brand-new lamp lighting (v0.1.22): spot+point
+            // pairs, glow/cone/pool FX, flicker with dips,
+            // nearest-lamp budgets per F2 tier.
+            UpdateLampLighting(dt);
+            // Non-lamp procedural fixture lights: flicker,
             // distance-culled (tighter on Low).
             float cullScale = _qualityLevel == 0 ? 0.7f : 1f;
             foreach (ProcLight pl in _procLights)
@@ -524,24 +524,18 @@ namespace IronManGame
                     _doorAlarmLight.intensity = 1.1f + Mathf.Sin(Time.time * 12f) * 0.7f;
             }
             if (_state != State.Playing) return;
-            if (_stage >= 6 && !_escaped)
+            // Tunnel lamps go red/pulsing under alarm via
+            // the lamp system (v0.1.22).
+            bool lampAlarm = _stage >= 6 && !_escaped;
+            SetLampAlarm(lampAlarm);
+            if (lampAlarm)
             {
-                foreach (Light lamp in _tunnelLamps)
-                {
-                    lamp.color = new Color(1f, 0.30f, 0.18f);
-                    lamp.intensity = 1.2f + Mathf.Sin(Time.time * 12f) * 0.6f;
-                }
                 _alarmTimer -= dt;
                 if (_alarmTimer <= 0f)
                 {
                     _alarmTimer = 2.3f;
                     _audio.Play("alarm", 1f, -7f);
                 }
-            }
-            else
-            {
-                foreach (Light lamp in _tunnelLamps)
-                    lamp.color = new Color(1f, 0.78f, 0.5f);
             }
             // Cave ambience: drips + forge crackle.
             if (_player.transform.position.z > -10f)
@@ -1279,7 +1273,7 @@ namespace IronManGame
                     QualitySettings.shadowResolution = ShadowResolution.Low;
                     QualitySettings.shadowCascades = 2;
                     QualitySettings.shadowCascade2Split = 0.15f;
-                    QualitySettings.pixelLightCount = 2;
+                    QualitySettings.pixelLightCount = 6;
                     QualitySettings.antiAliasing = 0;
                     sunShadowMap = 1024;
                     break;
@@ -1289,7 +1283,7 @@ namespace IronManGame
                     QualitySettings.shadowCascades = 4;
                     QualitySettings.shadowCascade4Split =
                         new Vector3(0.05f, 0.15f, 0.35f);
-                    QualitySettings.pixelLightCount = 12;
+                    QualitySettings.pixelLightCount = 16;
                     QualitySettings.antiAliasing = 4;
                     sunShadowMap = 4096;
                     break;
@@ -1299,7 +1293,7 @@ namespace IronManGame
                     QualitySettings.shadowCascades = 4;
                     QualitySettings.shadowCascade4Split =
                         new Vector3(0.07f, 0.20f, 0.47f);
-                    QualitySettings.pixelLightCount = 8;
+                    QualitySettings.pixelLightCount = 12;
                     QualitySettings.antiAliasing = 2;
                     sunShadowMap = 2048;
                     break;
@@ -1326,13 +1320,11 @@ namespace IronManGame
                     : _qualityLevel == 2 ? 64 : 48;
                 _postFx.Fxaa = true;
             }
-            // Wall sconces (v0.1.8): Low runs half of them (bulbs
-            // stay emissive, so they still read as lit fixtures);
-            // Medium/High run all. pixelLightCount above is sized
-            // for them: Low 2, Medium 8, High 12.
-            for (int i = 0; i < _wallLights.Count; i++)
-                _wallLights[i].enabled =
-                    _qualityLevel > 0 || i % 2 == 0;
+            // Lamp lighting (v0.1.22): nearest-lamp budgets
+            // Low 4 spots / Medium 6 spots+3 points / High
+            // 8 spots+5 points + 2 shadow spots; pixelLightCount
+            // above (6/12/16) is sized for the active pairs.
+            ApplyLampQuality();
             // GPU forge fire: 768 / 3072 / 6144 (v0.1.11: more,
             // smaller particles so flames read as tongues)
             // particles by tier; no-op on the CPU fallback.
@@ -1350,25 +1342,8 @@ namespace IronManGame
                 _skyMat.SetFloat("_CloudCoverage",
                     _qualityLevel == 0 ? 0.55f : 0.5f);
             }
-            if (_shaftDust != null)
-            {
-                ParticleSystem.MainModule dustMain = _shaftDust.main;
-                dustMain.maxParticles = _qualityLevel == 0 ? 55
-                    : _qualityLevel == 2 ? 210 : 140;
-                ParticleSystem.EmissionModule dustEmission =
-                    _shaftDust.emission;
-                dustEmission.rateOverTime =
-                    dustMain.maxParticles / 9f;
-            }
-            // Cave/tunnel dust + haze (v0.1.13) by tier.
-            SetDustCount(_caveDust,
-                _qualityLevel == 0 ? 110
-                : _qualityLevel == 2 ? 520 : 340);
-            SetDustCount(_tunnelDust,
-                _qualityLevel == 0 ? 50
-                : _qualityLevel == 2 ? 220 : 140);
-            foreach (GameObject haze in _hazePlanes)
-                haze.SetActive(_qualityLevel > 0);
+            // Particles removed (v0.1.22): F2 no longer
+            // scales dust/haze; lamp budgets above replace it.
         }
     }
 }

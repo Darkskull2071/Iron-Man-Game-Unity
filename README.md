@@ -1,4 +1,33 @@
-# Iron Man Game — Unity Port v0.1.21
+# Iron Man Game — Unity Port v0.1.22
+
+## v0.1.22 — brand-new lamp lighting
+
+- Tucker: "build brand new lighting for the lamps". The old
+  procedural lamp/sconce registration is gone; every cave
+  sconce, tunnel wall lamp and hanging/workshop lamp now runs
+  through one new system (`Assets/Scripts/LampLighting.cs` +
+  `Assets/Resources/Shaders/LampGlow.shader`).
+- Each lamp: SpotLight pool aimed out of the shade (soft
+  inner/outer cone) + short-range PointLight spill at the
+  bulb, emissive bulb tracking the flicker, billboard glow
+  sprite, additive volumetric cone and radial floor pool,
+  all with soft depth fade. No colliders.
+- Per-lamp colour temperature (2400-3200 K look), smooth
+  flicker with a rare short dip, intensity easing up at
+  night / down by day with the day-night clock, tunnel lamps
+  still pulse red under alarm. Tunnel pools step toward the
+  daylight exit.
+- Particles removed (Tucker: "remove it" / "the
+  particles"): no dust motes, haze sheets, sparks,
+  flame/smoke/thruster/weld/pad particles or GPU forge fire
+  spawn in cave/tunnel (`ParticlesEnabled = false`; lamp
+  glow/cones/pools are meshes and stay). F2 tiers unaffected
+  apart from no longer scaling dust.
+- Ally performance: nearest-lamp budgets per F2 tier —
+  Low 4 spots/no cones, Medium 6 spots + 3 points + cones,
+  High 8 spots + 5 points + cones with soft shadows on the
+  2 nearest spots. Culled lamps keep emissive bulb, glow and
+  a faint pool so the path out still reads.
 
 ## v0.1.21 — tunnel rebuilt in Blender
 
