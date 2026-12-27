@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.28) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.21) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.28";
+        public const string Version = "0.1.21";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -40,25 +40,6 @@ namespace IronManGame
         private float _bobTime;
         private float _stepTimer;
         private float _shake;
-        // v0.1.26 movement hotfix: mouse-position look fallback
-        // state + debug-line refresh timer.
-        private Vector3 _lastMousePos;
-        private bool _mousePosInit;
-        private float _debugTimer;
-        // v0.1.27 menu-input diagnostics: last key/mouse seen,
-        // title dwell time, one-shot key logs, and per-section
-        // Update exception isolation.
-        private string _lastKey = "none";
-        private Vector3 _diagMousePos;
-        private bool _diagMouseInit;
-        private float _titleTime;
-        private bool _anyInputSeen;
-        private readonly HashSet<string> _loggedKeys =
-            new HashSet<string>();
-        private readonly HashSet<string> _loggedSections =
-            new HashSet<string>();
-        private static readonly KeyCode[] AllKeys =
-            (KeyCode[])System.Enum.GetValues(typeof(KeyCode));
         private bool _wasFlying;
         private float _blastCooldown;
         private float _unibeamCharge;
@@ -210,62 +191,27 @@ namespace IronManGame
 
         private void SetState(State state)
         {
-            if (_state != state)
-                Debug.Log("IronManGame: state " + _state
-                    + " -> " + state);
             _state = state;
-            if (state == State.Title)
-            {
-                _titleTime = 0f;
-                _anyInputSeen = false;
-            }
             bool menu = state != State.Playing;
             Cursor.lockState = menu ? CursorLockMode.None : CursorLockMode.Locked;
             Cursor.visible = menu;
             Time.timeScale = state == State.Paused ? 0f : 1f;
-            _mousePosInit = false;
             RefreshScreens();
-        }
-
-        private void OnApplicationFocus(bool focused)
-        {
-            // v0.1.26: alt-tabbing back into the editor during
-            // play re-locks instead of leaving mouse-look dead.
-            if (focused && _state == State.Playing)
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
-                _mousePosInit = false;
-            }
         }
 
         // ------------------------------------------------------------ input
 
-        // v0.1.26: GetAxisRaw THROWS ArgumentException when an
-        // axis is missing from the local InputManager.asset
-        // (the updater skip-lists that file, so a stale/default
-        // copy can lack the Pad* axes). The throw aborted
-        // Update() inside UpdateLook every frame, before
-        // UpdateMovement ever ran: cave rendered, objective
-        // showed, WASD/mouse dead. Never let an axis kill the
-        // frame again.
-        private static float SafeAxis(string name)
-        {
-            try { return Input.GetAxisRaw(name); }
-            catch (System.ArgumentException) { return 0f; }
-        }
-
         private bool FireHeld()
         {
             return Input.GetMouseButton(0)
-                || SafeAxis("PadFire") > 0.35f
+                || Input.GetAxisRaw("PadFire") > 0.35f
                 || Input.GetKey(KeyCode.JoystickButton5); // RB fallback
         }
 
         private bool FlyHeld()
         {
             return Input.GetKey(KeyCode.Space)
-                || SafeAxis("PadFly") > 0.35f
+                || Input.GetAxisRaw("PadFly") > 0.35f
                 || Input.GetKey(KeyCode.JoystickButton0); // A: tap jump, hold fly
         }
 
@@ -273,55 +219,6 @@ namespace IronManGame
         {
             return Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift)
                 || Input.GetKey(KeyCode.JoystickButton8); // left stick click
-        }
-
-        // v0.1.27: record + log (once per key) every key/mouse
-        // press legacy Input actually delivers, so a Console
-        // screenshot proves whether input reaches the game at
-        // all (focus/handler problem) or dies downstream.
-        private void PollInputDiagnostics()
-        {
-            Vector3 mouse = Input.mousePosition;
-            if (_diagMouseInit
-                && (mouse - _diagMousePos).sqrMagnitude > 4f)
-                _anyInputSeen = true;
-            _diagMousePos = mouse;
-            _diagMouseInit = true;
-            for (int i = 0; i < 3; i++)
-            {
-                if (!Input.GetMouseButtonDown(i)) continue;
-                _anyInputSeen = true;
-                _lastKey = "Mouse" + i;
-                if (_loggedKeys.Add(_lastKey))
-                    Debug.Log("IronManGame: key: " + _lastKey
-                        + " at (" + (int)mouse.x + ","
-                        + (int)mouse.y + ")");
-            }
-            foreach (KeyCode key in AllKeys)
-            {
-                if (key == KeyCode.None) continue;
-                bool down;
-                try { down = Input.GetKeyDown(key); }
-                catch (System.Exception) { continue; }
-                if (!down) continue;
-                _anyInputSeen = true;
-                _lastKey = key.ToString();
-                if (_loggedKeys.Add(_lastKey))
-                    Debug.Log("IronManGame: key: " + _lastKey);
-            }
-        }
-
-        // v0.1.27: one throwing section must never silently
-        // kill the rest of Update (input included) every frame.
-        private void SafeSection(string name, System.Action fn)
-        {
-            try { fn(); }
-            catch (System.Exception e)
-            {
-                if (_loggedSections.Add(name))
-                    Debug.LogError("IronManGame: Update section '"
-                        + name + "' threw: " + e);
-            }
         }
 
         private void HandleMenuKeys()
@@ -347,8 +244,6 @@ namespace IronManGame
             else if (_state == State.Paused)
             {
                 if (Input.GetKeyDown(KeyCode.Escape)
-                    || Input.GetKeyDown(KeyCode.Return)
-                    || Input.GetKeyDown(KeyCode.KeypadEnter)
                     || Input.GetKeyDown(KeyCode.JoystickButton7)
                     || Input.GetKeyDown(KeyCode.JoystickButton1)) // B
                     SetState(State.Playing);
@@ -359,9 +254,6 @@ namespace IronManGame
                 // controller, not just a mouse click on the button.
                 if (Input.GetKeyDown(KeyCode.Return)
                     || Input.GetKeyDown(KeyCode.KeypadEnter)
-                    || Input.GetKeyDown(KeyCode.Space)
-                    || Input.GetKeyDown(KeyCode.A)
-                    || Input.GetKeyDown(KeyCode.JoystickButton7) // Start
                     || Input.GetKeyDown(KeyCode.JoystickButton0)) // A
                     OnStart();
             }
@@ -371,66 +263,39 @@ namespace IronManGame
 
         private void Update()
         {
-            // v0.1.27: every section isolated; input first.
-            SafeSection("diagnostics", PollInputDiagnostics);
-            SafeSection("manual-menu", UpdateManualMenu);
-            SafeSection("menu-keys", HandleMenuKeys);
-            if (_state == State.Title)
-                _titleTime += Time.unscaledDeltaTime;
+            HandleMenuKeys();
 
             if (_state == State.Title)
             {
-                SafeSection("title-look", () =>
-                {
-                    // Slow look-around behind the title screen.
-                    _yaw = 180f + Mathf.Sin(Time.time * 0.16f) * 32f;
-                    _pitch = -4f;
-                    ApplyLook();
-                });
-            }
-            _debugTimer -= Time.unscaledDeltaTime;
-            if (_debugTimer <= 0f)
-            {
-                _debugTimer = 0.1f;
-                SafeSection("debug-line", RefreshDebugLine);
+                // Slow look-around behind the title screen.
+                _yaw = 180f + Mathf.Sin(Time.time * 0.16f) * 32f;
+                _pitch = -4f;
+                ApplyLook();
             }
             if (_state != State.Playing)
             {
-                SafeSection("ambient", () => UpdateAmbientFx(0f));
+                UpdateAmbientFx(0f);
                 return;
             }
-
-            // v0.1.26: click in the Game view re-locks the
-            // cursor (editor focus loss / Esc unlock left it
-            // free with no way back), and a stray timeScale 0
-            // can never freeze Playing.
-            if (Input.GetMouseButtonDown(0)
-                && Cursor.lockState != CursorLockMode.Locked)
-            {
-                Cursor.lockState = CursorLockMode.Locked;
-                Cursor.visible = false;
-                _mousePosInit = false; // avoid look jump
-            }
-            if (Time.timeScale == 0f) Time.timeScale = 1f;
 
             float dt = Time.deltaTime;
             _elapsed += dt;
             _hintCooldown = Mathf.Max(0f, _hintCooldown - dt);
             _blastCooldown = Mathf.Max(0f, _blastCooldown - dt);
 
-            SafeSection("look", () => UpdateLook(dt));
-            SafeSection("movement", () => UpdateMovement(dt));
-            SafeSection("pickups", UpdatePickups);
-            SafeSection("turrets", () => UpdateTurrets(dt));
-            SafeSection("projectiles", () => UpdateProjectiles(dt));
-            SafeSection("combat", () => UpdateCombat(dt));
-            SafeSection("triggers", UpdateTriggers);
-            SafeSection("prompt", UpdatePrompt);
-            SafeSection("ambient", () => UpdateAmbientFx(dt));
+            UpdateLook(dt);
+            UpdateMovement(dt);
+            UpdatePickups();
+            UpdateTurrets(dt);
+            UpdateProjectiles(dt);
+            UpdateCombat(dt);
+            UpdateTriggers();
+            UpdatePrompt();
+            UpdateAmbientFx(dt);
 
             if (_elapsed - _lastDamageTime > 5f && _health > 0f)
                 _health = Mathf.Min(100f, _health + 5f * dt);
-            SafeSection("hud", () => RefreshHud());
+            RefreshHud();
         }
 
         private void ApplyLook()
@@ -441,44 +306,19 @@ namespace IronManGame
 
         private void UpdateLook(float dt)
         {
-            float mx = SafeAxis("Mouse X");
-            float my = SafeAxis("Mouse Y");
-            _yaw += mx * 2.2f;
-            _pitch -= my * 2.2f;
-            // v0.1.26 fallback: if the Mouse axes read zero
-            // (missing/dead in InputManager), derive look from
-            // raw mouse-position movement instead.
-            Vector3 mousePos = Input.mousePosition;
-            if (_mousePosInit && mx == 0f && my == 0f)
-            {
-                Vector3 delta = mousePos - _lastMousePos;
-                // Ignore teleports (cursor lock recentring).
-                if (delta.sqrMagnitude < 40000f)
-                {
-                    _yaw += delta.x * 0.12f;
-                    _pitch -= delta.y * 0.12f;
-                }
-            }
-            _lastMousePos = mousePos;
-            _mousePosInit = true;
+            _yaw += Input.GetAxisRaw("Mouse X") * 2.2f;
+            _pitch -= Input.GetAxisRaw("Mouse Y") * 2.2f;
             // Right stick (ROG Ally / Xbox pad).
-            _yaw += SafeAxis("PadLookX") * 150f * dt;
-            _pitch += SafeAxis("PadLookY") * 110f * dt;
+            _yaw += Input.GetAxisRaw("PadLookX") * 150f * dt;
+            _pitch += Input.GetAxisRaw("PadLookY") * 110f * dt;
             _pitch = Mathf.Clamp(_pitch, -85f, 85f);
             ApplyLook();
         }
 
         private void UpdateMovement(float dt)
         {
-            // v0.1.26: direct WASD/arrows first-class, axes
-            // additive -- dead/missing axes can no longer
-            // freeze the player.
-            float ix = SafeAxis("Horizontal") + SafeAxis("PadMoveX");
-            float iz = SafeAxis("Vertical") - SafeAxis("PadMoveY");
-            if (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow)) ix -= 1f;
-            if (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow)) ix += 1f;
-            if (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow)) iz -= 1f;
-            if (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow)) iz += 1f;
+            float ix = Input.GetAxisRaw("Horizontal") + Input.GetAxisRaw("PadMoveX");
+            float iz = Input.GetAxisRaw("Vertical") - Input.GetAxisRaw("PadMoveY");
             var wishLocal = new Vector3(
                 Mathf.Clamp(ix, -1f, 1f), 0f, Mathf.Clamp(iz, -1f, 1f));
             if (wishLocal.magnitude > 1f) wishLocal.Normalize();
@@ -1238,17 +1078,12 @@ namespace IronManGame
             _yaw = 180f;
             _pitch = 0f;
             ApplyLook();
-            if (_controller != null) _controller.enabled = true;
             SetState(State.Playing);
             ShowHint("Collect 3 power cells, then use the cave workbench [E].", 5f);
             UpdateObjective();
         }
 
-        private void OnResume()
-        {
-            if (_controller != null) _controller.enabled = true;
-            SetState(State.Playing);
-        }
+        private void OnResume() { SetState(State.Playing); }
 
         private void OnRestart()
         {

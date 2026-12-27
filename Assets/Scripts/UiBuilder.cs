@@ -30,52 +30,17 @@ namespace IronManGame
         private Text _promptLabel;
         private Text _hintLabel;
         private float _hintTimer;
-        private Text _debugLabel;
-        // v0.1.27 manual menu hit-testing registry: every
-        // MakeButton registers here so clicks work even if
-        // EventSystem/GraphicRaycaster deliver nothing.
-        private class ManualButton
-        {
-            public string Name;
-            public RectTransform Rt;
-            public Image Img;
-            public System.Action Action;
-            public Color BaseColor;
-            public float LastInvoke = -99f;
-        }
-        private readonly System.Collections.Generic.List<ManualButton>
-            _manualButtons =
-            new System.Collections.Generic.List<ManualButton>();
         private Image _damageFlash;
         private Image _whiteFlash;
         private string _promptCache = "<none>";
 
-        private bool _fontLogged;
         private Font UiFont()
         {
-            if (_font != null) return _font;
-            // Unity 6 removed Arial.ttf as the built-in font;
-            // LegacyRuntime.ttf is its replacement, but some
-            // installs return null for both, which renders every
-            // label invisible (v0.1.22 title screen). Fall back
-            // to OS fonts, which always exist on Windows/Mac.
-            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            if (_font == null)
-                _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             if (_font == null)
             {
-                string[] osFonts = { "Segoe UI", "Arial", "Helvetica",
-                    "Verdana", "Tahoma" };
-                _font = Font.CreateDynamicFontFromOSFont(osFonts, 32);
-            }
-            if (!_fontLogged)
-            {
-                _fontLogged = true;
+                _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
                 if (_font == null)
-                    Debug.LogError("IronManGame: no UI font found; "
-                        + "menu text will be invisible.");
-                else
-                    Debug.Log("IronManGame: UI font = " + _font.name);
+                    _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             }
             return _font;
         }
@@ -129,35 +94,19 @@ namespace IronManGame
             var go = new GameObject("Button_" + text, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
-            image.color = new Color(0.04f, 0.07f, 0.12f, 0.82f);
+            image.color = new Color(0.10f, 0.22f, 0.38f, 0.92f);
             var button = go.AddComponent<Button>();
             ColorBlock colors = button.colors;
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1.25f, 1.25f, 1.25f);
             colors.pressedColor = new Color(0.75f, 0.85f, 1f);
-            colors.selectedColor = new Color(1.35f, 1.30f, 1.10f);
             button.colors = colors;
-            var entry = new ManualButton
-            {
-                Name = text,
-                // v0.1.28: UnityAction does not implicitly
-                // convert to System.Action; wrap it.
-                Action = () => { if (onClick != null) onClick(); },
-                BaseColor = image.color
-            };
-            // Both EventSystem and manual hit-testing route
-            // through InvokeManualButton, which dedupes a
-            // click delivered by both paths.
-            button.onClick.AddListener(
-                () => InvokeManualButton(entry));
+            button.onClick.AddListener(onClick);
             Rect(go, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos,
                 new Vector2(width, 54f), new Vector2(0.5f, 0.5f));
             MakeText(go.transform, text, 24, new Vector2(0.5f, 0.5f),
                 Vector2.zero, new Vector2(width, 54f),
                 TextAnchor.MiddleCenter, bold: true);
-            entry.Rt = go.GetComponent<RectTransform>();
-            entry.Img = image;
-            _manualButtons.Add(entry);
             return button;
         }
 
@@ -167,9 +116,6 @@ namespace IronManGame
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
             image.color = new Color(0.02f, 0.03f, 0.05f, dim);
-            // v0.1.26: full-screen panels must never eat clicks
-            // (buttons are children with their own raycast).
-            image.raycastTarget = false;
             Rect(go, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero,
                 new Vector2(0.5f, 0.5f));
             return go;
@@ -186,20 +132,6 @@ namespace IronManGame
                 var eventGo = new GameObject("EventSystem");
                 eventGo.AddComponent<EventSystem>();
                 eventGo.AddComponent<StandaloneInputModule>();
-            }
-            else
-            {
-                // v0.1.26: a scene/template EventSystem may carry
-                // InputSystemUIInputModule, which ignores legacy
-                // input and can leave buttons dead under Both.
-                // Force the legacy module, disable any other.
-                GameObject eventGo = EventSystem.current.gameObject;
-                foreach (BaseInputModule module
-                    in eventGo.GetComponents<BaseInputModule>())
-                    if (!(module is StandaloneInputModule))
-                        module.enabled = false;
-                if (eventGo.GetComponent<StandaloneInputModule>() == null)
-                    eventGo.AddComponent<StandaloneInputModule>();
             }
 
             var canvasGo = new GameObject("Canvas", typeof(RectTransform));
@@ -229,13 +161,6 @@ namespace IronManGame
             _hintLabel = MakeText(c, "", 21, new Vector2(0.5f, 0f),
                 new Vector2(0f, 132f), new Vector2(1000f, 34f),
                 color: new Color(0.85f, 0.92f, 1f));
-            // v0.1.26 tiny debug line (state/version/lock) so
-            // Tucker can report exactly where the game thinks
-            // it is. Top-right, small, never blocks clicks.
-            _debugLabel = MakeText(c, "", 14, new Vector2(1f, 1f),
-                new Vector2(-16f, -26f), new Vector2(860f, 44f),
-                TextAnchor.MiddleRight,
-                color: new Color(0.75f, 0.85f, 1f, 0.75f));
 
             // Title screen: centered, clean (v0.1.10 layout).
             _titleScreen = MakeScreen(c, "TitleScreen", 0.42f);
@@ -244,7 +169,7 @@ namespace IronManGame
                 new Vector2(1100f, 100f), bold: true);
             MakeText(t, "Version " + Version, 26, center, new Vector2(0f, 82f),
                 new Vector2(600f, 40f), color: new Color(0.95f, 0.80f, 0.45f));
-            var startButton = MakeButton(t, "START",
+            var startButton = MakeButton(t, "▶  START",
                 new Vector2(0f, -6f), OnStart);
             // Pre-select START so controller/keyboard navigation
             // (Ally sticks + A, or Enter) works without a mouse.
@@ -354,13 +279,11 @@ namespace IronManGame
             bg.transform.SetParent(parent, false);
             var bgImage = bg.AddComponent<Image>();
             bgImage.color = new Color(0.05f, 0.07f, 0.10f, 0.75f);
-            bgImage.raycastTarget = false;
             Rect(bg, Vector2.zero, Vector2.zero, pos, new Vector2(280f, 16f),
                 new Vector2(0f, 0.5f));
             var fillGo = new GameObject("Fill", typeof(RectTransform));
             fillGo.transform.SetParent(bg.transform, false);
             var fill = fillGo.AddComponent<Image>();
-            fill.raycastTarget = false;
             fill.color = fillColor;
             fill.type = Image.Type.Filled;
             fill.fillMethod = Image.FillMethod.Horizontal;
@@ -369,70 +292,6 @@ namespace IronManGame
             Rect(fillGo, Vector2.zero, Vector2.one, Vector2.zero,
                 Vector2.zero, new Vector2(0.5f, 0.5f));
             return fill;
-        }
-
-        private void InvokeManualButton(ManualButton entry)
-        {
-            // Dedupe: EventSystem click + manual hit-test for
-            // the same physical click must fire only once.
-            if (Time.unscaledTime - entry.LastInvoke < 0.35f)
-                return;
-            entry.LastInvoke = Time.unscaledTime;
-            Debug.Log("IronManGame: menu button: " + entry.Name);
-            entry.Action();
-        }
-
-        private static bool ScreenRectContains(RectTransform rt,
-            Vector2 screenPos)
-        {
-            // Overlay canvas: RectangleContainsScreenPoint with
-            // a null camera is exact. Corner fallback covers a
-            // canvas whose scale/parents confuse the first test.
-            if (RectTransformUtility.RectangleContainsScreenPoint(
-                    rt, screenPos, null))
-                return true;
-            var corners = new Vector3[4];
-            rt.GetWorldCorners(corners);
-            float minX = float.MaxValue, minY = float.MaxValue;
-            float maxX = float.MinValue, maxY = float.MinValue;
-            foreach (Vector3 corner in corners)
-            {
-                minX = Mathf.Min(minX, corner.x);
-                minY = Mathf.Min(minY, corner.y);
-                maxX = Mathf.Max(maxX, corner.x);
-                maxY = Mathf.Max(maxY, corner.y);
-            }
-            return screenPos.x >= minX && screenPos.x <= maxX
-                && screenPos.y >= minY && screenPos.y <= maxY;
-        }
-
-        // v0.1.27: EventSystem-independent menu input. Hover
-        // highlight + click by RectTransform screen rect, for
-        // every menu screen (title/pause/dead/win/controls).
-        private void UpdateManualMenu()
-        {
-            if (_state == State.Playing) return;
-            Vector2 mouse = Input.mousePosition;
-            ManualButton hovered = null;
-            foreach (ManualButton entry in _manualButtons)
-            {
-                if (entry.Rt == null
-                    || !entry.Rt.gameObject.activeInHierarchy)
-                {
-                    if (entry.Img != null)
-                        entry.Img.color = entry.BaseColor;
-                    continue;
-                }
-                if (ScreenRectContains(entry.Rt, mouse))
-                    hovered = entry; // last drawn wins
-            }
-            foreach (ManualButton entry in _manualButtons)
-                if (entry.Img != null)
-                    entry.Img.color = entry == hovered
-                        ? new Color(0.16f, 0.24f, 0.38f, 0.95f)
-                        : entry.BaseColor;
-            if (hovered != null && Input.GetMouseButtonDown(0))
-                InvokeManualButton(hovered);
         }
 
         private void ShowControls(State returnTo)
@@ -452,26 +311,6 @@ namespace IronManGame
             _winScreen.SetActive(_state == State.Win);
             _controlsPanel.SetActive(false);
             RefreshHudVisibility();
-            RefreshDebugLine();
-        }
-
-        private void RefreshDebugLine()
-        {
-            if (_debugLabel == null) return;
-            Vector3 mouse = Input.mousePosition;
-            string text = "v" + Version + " - " + _state
-                + (_state == State.Playing
-                    ? (Cursor.lockState == CursorLockMode.Locked
-                        ? " - mouse locked"
-                        : " - click game to lock mouse")
-                    : "")
-                + " - key: " + _lastKey
-                + " - mouse (" + (int)mouse.x + ","
-                + (int)mouse.y + ")";
-            if (_state == State.Title && _titleTime > 10f
-                && !_anyInputSeen)
-                text += "\nno input seen - click Game view";
-            _debugLabel.text = text;
         }
 
         private void RefreshHudVisibility()
