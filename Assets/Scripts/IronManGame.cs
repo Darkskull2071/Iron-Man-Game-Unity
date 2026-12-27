@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.11) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.12) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.11";
+        public const string Version = "0.1.12";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -123,7 +123,8 @@ namespace IronManGame
         private GameObject _door;
         private Renderer _doorRenderer;
         private float _doorHp = 120f;
-        private bool _doorOpen;
+        // v0.1.12: no steel door; doorway starts open.
+        private bool _doorOpen = true;
         private float _doorDropT = -1f;
         private GameObject _suitFrame;
         private readonly List<GameObject> _suitFrameParts = new List<GameObject>();
@@ -464,13 +465,11 @@ namespace IronManGame
             if (_doorAlarmLight != null)
             {
                 if (_escaped) _doorAlarmLight.intensity = 0.25f;
-                else if (_doorOpen)
-                    _doorAlarmLight.intensity = 1.1f + Mathf.Sin(Time.time * 12f) * 0.7f;
                 else if (_stage >= 6)
-                    _doorAlarmLight.intensity = 0.6f + Mathf.Sin(Time.time * 5f) * 0.3f;
+                    _doorAlarmLight.intensity = 1.1f + Mathf.Sin(Time.time * 12f) * 0.7f;
             }
             if (_state != State.Playing) return;
-            if (_doorOpen && !_escaped)
+            if (_stage >= 6 && !_escaped)
             {
                 foreach (Light lamp in _tunnelLamps)
                 {
@@ -559,7 +558,7 @@ namespace IronManGame
 
         private void UpdateTriggers()
         {
-            if (!_escaped && _player.transform.position.z < -35f)
+            if (!_escaped && _stage >= 6 && _player.transform.position.z < -35f)
             {
                 _escaped = true;
                 _checkpoint = new Vector3(16f, 0.2f, -47f);
@@ -662,9 +661,9 @@ namespace IronManGame
                 EquipSuit(1);
                 _stage = 6;
                 if (_suitFrame != null) _suitFrame.SetActive(false);
-                ShowHint("Mark I equipped. Hold LEFT MOUSE to burn the door; hold SPACE for a rocket burst.", 6f);
+                ShowHint("Mark I equipped. Escape through the tunnel; hold SPACE for a rocket burst.", 6f);
             }
-            else if (_stage >= 6) BenchHint("Mark I is built. Burn through the cave door.");
+            else if (_stage >= 6) BenchHint("Mark I is built. Escape through the tunnel.");
             else BenchHint("Keep gathering parts for the suit.");
         }
 
@@ -946,7 +945,7 @@ namespace IronManGame
 
         private void DamageDoor(float amount)
         {
-            if (_doorOpen) return;
+            if (_doorOpen || _door == null) return;
             _doorHp -= amount;
             if (_doorRenderer != null)
             {

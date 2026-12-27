@@ -1,4 +1,19 @@
-# Iron Man Game — Unity Port v0.1.11
+# Iron Man Game — Unity Port v0.1.12
+
+## v0.1.12
+
+**Black blocking door removed.** Tucker sent a screenshot of
+the dark cave with the steel door reading as a big black slab
+filling the north doorway and asked for it removed. The
+SteelDoor visual and its collider are gone; the doorway and
+tunnel passage are open from the start. Quest adjusted to
+match: building Mark I (stage 6) now points straight at
+escaping through the tunnel (objective/hints updated, turret
+alarm starts at Mark I instead of on door destruction, and
+the escape trigger only counts once Mark I is built, so
+wandering out early does not skip the build stages). Warning
+lamp above the doorway stays. Everything else is v0.1.11
+(pre-HDRP built-in pipeline).
 
 ## v0.1.11
 
@@ -237,8 +252,8 @@ Delivered through the in-game updater: Play → UPDATE on the title
 screen → stop Play → Play again.
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
-Spawn in a cave, build the Mark I from scrap, burn through the steel
-door, escape past the turrets, then build Mark II and Mark III in the
+Spawn in a cave, build the Mark I from scrap, escape through the
+open tunnel past the turrets, then build Mark II and Mark III in the
 outside workshop and fly the rings to the beacon.
 
 No Marvel assets, logos or dialogue. Models are Kenney CC0
@@ -330,7 +345,7 @@ A flies — both always work.
   fire/crackle, workbench, suit frame that assembles as you build,
   generator, crystals, chest/crates/cot, drums
 - Quest chain: 3 power cells → mini reactor → 4 scrap → plating →
-  2 fuel → Mark I → burn the steel door → tunnel turrets (Kenney
+  2 fuel → Mark I → escape through the open tunnel → tunnel turrets (Kenney
   models, tracking heads) → escape → Mark II (flight, repulsors,
   icing above 30 m) → Mark III (chargeable unibeam) → 3 flight rings
   → landing beacon

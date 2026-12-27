@@ -1129,12 +1129,12 @@ namespace IronManGame
             })
                 PlaceModel(w, p, "barrel", 4.2f, Random.Range(0f, 360f), true);
 
-            // The steel door + warning lamp.
-            _door = Box(w, new Vector3(0f, 2.15f, -13.5f),
-                new Vector3(4f, 4.3f, 0.5f),
-                Mat(new Color(0.42f, 0.44f, 0.48f), 0.55f, 0.7f, 0f, "metal"),
-                true, name: "SteelDoor");
-            _doorRenderer = _door.GetComponent<Renderer>();
+            // v0.1.12: steel door removed at Tucker's request
+            // (the black slab blocking the doorway). The north
+            // doorway is open: no visual, no collider, passage
+            // clear. _door/_doorRenderer stay null; all door
+            // code paths are null-safe / gated on _doorOpen.
+            // Warning lamp above the doorway stays.
             Box(w, new Vector3(0f, 4.62f, -13.1f), new Vector3(0.5f, 0.28f, 0.22f),
                 Mat(new Color(0.16f, 0.16f, 0.18f), 0.6f, 0.6f));
             Sphere(w, new Vector3(0f, 4.62f, -12.95f), 0.09f,

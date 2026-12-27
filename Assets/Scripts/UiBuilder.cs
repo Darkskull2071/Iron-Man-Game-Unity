@@ -357,7 +357,7 @@ namespace IronManGame
                         + "/2), then finish Mark I at the workbench [E]";
                     break;
                 case 6:
-                    text = "OBJECTIVE: Mark I online - burn through the cave door (hold LEFT MOUSE)";
+                    text = "OBJECTIVE: Mark I online - escape through the tunnel. Mind the turrets!";
                     break;
                 case 7:
                     text = "OBJECTIVE: Escape through the tunnel to daylight. Mind the turrets!";
