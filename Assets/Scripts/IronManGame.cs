@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.14) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.15) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.14";
+        public const string Version = "0.1.15";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -36,7 +36,7 @@ namespace IronManGame
         private float _energy = 100f;
         private float _elapsed;
         private float _lastDamageTime = -99f;
-        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 9f);
+        private Vector3 _checkpoint = new Vector3(0f, 0.2f, 15f);
         private float _bobTime;
         private float _stepTimer;
         private float _shake;
@@ -74,7 +74,7 @@ namespace IronManGame
             { "cell", 0 }, { "scrap", 0 }, { "fuel", 0 }, { "core", 0 }
         };
         private bool _escaped;
-        private static readonly Vector3 CaveBenchPos = new Vector3(-6.5f, 1f, -9.4f);
+        private static readonly Vector3 CaveBenchPos = new Vector3(-11f, 1f, -13f);
 
         // ------------------------------------------------------------ world
         private class Pickup
@@ -438,14 +438,14 @@ namespace IronManGame
             // flicker, phase-offset so they never pulse in unison.
             for (int i = 0; i < _wallLights.Count; i++)
             {
-                _wallLights[i].intensity = 1.70f
+                _wallLights[i].intensity = 1.90f
                     + Mathf.Sin(Time.time * 9f + i * 1.7f) * 0.08f
                     + Mathf.Sin(Time.time * 23f + i * 3.1f) * 0.03f;
                 // Distance cull (v0.1.13) + F2 Low half.
                 float wd = Vector3.Distance(
                     _player.transform.position,
                     _wallLights[i].transform.position);
-                _wallLights[i].enabled = wd < 27f
+                _wallLights[i].enabled = wd < 42f
                     && (_qualityLevel > 0 || i % 2 == 0);
             }
             // Procedural fixture lights: per-fixture flicker,
@@ -471,14 +471,14 @@ namespace IronManGame
             {
                 if (p.Taken) continue;
                 if (Vector3.Distance(_player.transform.position,
-                        p.Node.transform.position) > 30f) continue;
+                        p.Node.transform.position) > 45f) continue;
                 p.Node.transform.Rotate(0f, 90f * Time.deltaTime, 0f);
                 Vector3 pos = p.Node.transform.position;
                 pos.y = p.BaseY + Mathf.Sin(Time.time * 3f + p.Phase) * 0.12f;
                 p.Node.transform.position = pos;
                 if (p.Light != null)
                     p.Light.enabled = Vector3.Distance(
-                        _player.transform.position, pos) < 13f;
+                        _player.transform.position, pos) < 16f;
             }
             if (_beamTimer > 0f)
             {
@@ -530,7 +530,7 @@ namespace IronManGame
                     lamp.color = new Color(1f, 0.78f, 0.5f);
             }
             // Cave ambience: drips + forge crackle.
-            if (_player.transform.position.z > -14f)
+            if (_player.transform.position.z > -20f)
             {
                 _dripTimer -= dt;
                 if (_dripTimer <= 0f)
@@ -546,7 +546,7 @@ namespace IronManGame
                         Random.Range(0.85f, 1.05f), -13f);
                 }
                 if (Vector3.Distance(_player.transform.position,
-                        new Vector3(12.4f, 1.6f, -6.5f)) < 14f)
+                        new Vector3(19.4f, 1.6f, -9f)) < 18f)
                 {
                     _crackleTimer -= dt;
                     if (_crackleTimer <= 0f)
@@ -614,10 +614,10 @@ namespace IronManGame
             // Escape = reach the tunnel-end pad in Mark I
             // (v0.1.13: no open world beyond it).
             if (!_escaped && _stage >= 6 && _stage < 8
-                && _player.transform.position.z < -31f)
+                && _player.transform.position.z < -43f)
             {
                 _escaped = true;
-                _checkpoint = new Vector3(0f, 0.2f, 9f);
+                _checkpoint = new Vector3(0f, 0.2f, 15f);
                 _stage = 8;
                 FlashWhite(0.85f);
                 _audio.Play("win", 1f, -4f);
@@ -625,7 +625,7 @@ namespace IronManGame
                 UpdateObjective();
             }
             // Finale: Mark III built, reach the tunnel-end pad.
-            if (_stage == 10 && _player.transform.position.z < -31f)
+            if (_stage == 10 && _player.transform.position.z < -43f)
                 Win();
         }
 
@@ -867,7 +867,7 @@ namespace IronManGame
             Vector3 dir = AimDir();
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 2.1f, -13.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 3f, -19.5f) - origin;
                 if (toDoor.magnitude < 11f
                     && Vector3.Dot(dir, toDoor.normalized) > 0.86f)
                 {
@@ -935,7 +935,7 @@ namespace IronManGame
             float damage = 90f * charge + 30f;
             if (!_doorOpen)
             {
-                Vector3 toDoor = new Vector3(0f, 2.1f, -13.5f) - origin;
+                Vector3 toDoor = new Vector3(0f, 3f, -19.5f) - origin;
                 if (Vector3.Dot(dir, toDoor.normalized) > 0.92f)
                     DamageDoor(damage);
             }
@@ -961,7 +961,7 @@ namespace IronManGame
                 bool dead = p.Life <= 0f || pos.y < 0.05f;
                 if (!dead && !_doorOpen && Mathf.Abs(pos.x) < 2.1f
                     && pos.y > 0f && pos.y < 4.3f
-                    && Mathf.Abs(pos.z + 13.5f) < 0.6f)
+                    && Mathf.Abs(pos.z + 19.5f) < 0.6f)
                 {
                     DamageDoor(p.Damage);
                     dead = true;
@@ -1335,8 +1335,8 @@ namespace IronManGame
             if (_shaftDust != null)
             {
                 ParticleSystem.MainModule dustMain = _shaftDust.main;
-                dustMain.maxParticles = _qualityLevel == 0 ? 45
-                    : _qualityLevel == 2 ? 170 : 110;
+                dustMain.maxParticles = _qualityLevel == 0 ? 55
+                    : _qualityLevel == 2 ? 210 : 140;
                 ParticleSystem.EmissionModule dustEmission =
                     _shaftDust.emission;
                 dustEmission.rateOverTime =
@@ -1344,11 +1344,11 @@ namespace IronManGame
             }
             // Cave/tunnel dust + haze (v0.1.13) by tier.
             SetDustCount(_caveDust,
-                _qualityLevel == 0 ? 90
-                : _qualityLevel == 2 ? 420 : 260);
+                _qualityLevel == 0 ? 110
+                : _qualityLevel == 2 ? 520 : 340);
             SetDustCount(_tunnelDust,
-                _qualityLevel == 0 ? 40
-                : _qualityLevel == 2 ? 180 : 110);
+                _qualityLevel == 0 ? 50
+                : _qualityLevel == 2 ? 220 : 140);
             foreach (GameObject haze in _hazePlanes)
                 haze.SetActive(_qualityLevel > 0);
         }

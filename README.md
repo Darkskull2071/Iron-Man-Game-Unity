@@ -1,4 +1,34 @@
-# Iron Man Game — Unity Port v0.1.14
+# Iron Man Game — Unity Port v0.1.15
+
+## v0.1.15
+
+**Cave rebuilt from scratch — bigger, more realistic.**
+Tucker asked to scrap the old cave and chose bigger/more
+realistic. Quest, audio, PostFX, menus and updater are
+unchanged; the world geometry/layout is new.
+
+- **Scale.** Main chamber 44x38 m (was 30x26), vaulted
+  ceiling peaking ~15.5 m (was flat 7.2 m), larger skylight
+  crack with a longer sun shaft landing centre-cave.
+- **One whole model.** The cave shell is a single
+  runtime-generated mesh model (chamber + tunnel, material
+  submeshes, MeshCollider), not an assembly of boxes/slabs:
+  noise-displaced organic walls/vault/floor, darker glossy wet-rock band on
+  the lower walls, neutral grey-brown PBR rock, stalactites
+  from the vault, stalagmites, four floor-to-vault columns,
+  natural arch over the tunnel mouth, scree, puddles.
+- **Zones.** Wake alcove south (cot platform, chest,
+  shelves), workshop north-west (bench, suit frame,
+  generator), forge east with chimney into the vault,
+  suit stands north-east, storage ledges west/east with
+  ramps you can climb, crystal clusters in the corners.
+- **Tunnel.** Longer arched escape tunnel (z -19..-48,
+  10 wide, 9 tall) with wet bands, hanging lamps, turrets
+  repositioned, escape pad at z=-44.5. Steel door stays
+  removed; no open world, no guards.
+- **Lighting/perf.** Fixture lights, sconces, bounce fills,
+  dust/haze and fog retuned for the bigger volume; one
+  shadow light, distance-culled points, F2 tiers unchanged.
 
 ## v0.1.14
 

@@ -39,7 +39,7 @@ namespace IronManGame
         private static readonly Vector3 ShaftAuthoredDir =
             new Vector3(0.355f, -0.743f, -0.567f).normalized;
         private static readonly Vector3 CrackTop =
-            new Vector3(1.3f, 7.15f, 4.1f);
+            new Vector3(-1.25f, 14.55f, 8.5f);
 
         private float _dayHour = DayStartHour;
         private Material _skyMat;      // null = fallback sky
@@ -171,7 +171,7 @@ namespace IronManGame
                 dayFactor, sunsetFactor);
             RenderSettings.ambientEquatorColor = Palette(
                 new Color(0.10f, 0.11f, 0.16f),
-                new Color(0.58f, 0.52f, 0.44f),
+                new Color(0.56f, 0.52f, 0.46f),
                 new Color(0.55f, 0.40f, 0.30f),
                 dayFactor, sunsetFactor);
             RenderSettings.ambientGroundColor = Palette(
@@ -188,8 +188,10 @@ namespace IronManGame
                 new Color(0.30f, 0.27f, 0.22f),
                 new Color(0.34f, 0.22f, 0.16f),
                 dayFactor, sunsetFactor);
+            // v0.1.15: bigger chamber, thinner fog so the far
+            // wall stays readable.
             RenderSettings.fogDensity = Mathf.Lerp(
-                0.009f, 0.007f, dayFactor);
+                0.006f, 0.0045f, dayFactor);
 
             // Crepuscular shaft + sun spot follow the sun:
             // full strength late morning, warm and fading at
@@ -220,7 +222,7 @@ namespace IronManGame
             if (_sunSpot != null)
             {
                 _sunSpot.color = shaftColor;
-                _sunSpot.intensity = 1.1f * shaftFactor;
+                _sunSpot.intensity = 1.35f * shaftFactor;
                 // Spot pool follows the real sun angle.
                 _sunSpot.transform.rotation =
                     Quaternion.LookRotation(-sunDir);
@@ -235,7 +237,7 @@ namespace IronManGame
                 piece.transform.rotation = shaftRot;
             if (_shaftDust != null)
                 _shaftDust.transform.position =
-                    CrackTop - sunDir * 3.9f;
+                    CrackTop - sunDir * 7.4f;
             // Real god rays (v0.1.11): PostFX radial-blurs the
             // bright sky/sun toward this direction. Visibility
             // fades in from just below the horizon so sunset
