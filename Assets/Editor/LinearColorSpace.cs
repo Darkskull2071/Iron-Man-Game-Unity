@@ -35,6 +35,17 @@ namespace IronManGame.Editor
         static LinearColorSpace()
         {
             EnforceProjectSettings();
+            // v0.1.22: input handling kept reverting after
+            // auto-updates — the updater overwrote
+            // ProjectSettings.asset while the editor held its
+            // own in-memory copy, which Unity then saved back
+            // over the file. Updater now skips settings files,
+            // and this guard re-enforces before every Play.
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.ExitingEditMode)
+                    EnforceProjectSettings();
+            };
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.delayCall += () =>
                 CleanScene(SceneManager.GetActiveScene());
@@ -132,6 +143,28 @@ namespace IronManGame.Editor
             }
             if (!inputDone)
                 inputDone = TryPlayerSettingsInputHandler();
+            if (!inputDone && assets != null)
+            {
+                // Diagnostic: name every Input-ish property
+                // Unity actually exposes, so the next Console
+                // screenshot pinpoints the real field name.
+                var names = new System.Collections.Generic
+                    .List<string>();
+                foreach (Object asset in assets)
+                {
+                    if (asset == null) continue;
+                    var so = new SerializedObject(asset);
+                    SerializedProperty it = so.GetIterator();
+                    while (it.Next(true))
+                        if (it.name.IndexOf("Input",
+                                System.StringComparison
+                                    .OrdinalIgnoreCase) >= 0)
+                            names.Add(it.name);
+                }
+                Debug.LogWarning("IronManGame: Input "
+                    + "properties found: "
+                    + string.Join(", ", names.ToArray()));
+            }
             if (!inputDone)
                 Debug.LogWarning("IronManGame: could not "
                     + "enforce active Input handling; set "

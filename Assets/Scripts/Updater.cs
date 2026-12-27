@@ -443,6 +443,19 @@ namespace IronManGame
                 if (rel.StartsWith("Library/") || rel.StartsWith("Temp/") ||
                     rel.StartsWith(".git/") ||
                     rel.StartsWith("update-backup/")) continue;
+                // v0.1.22: never overwrite live project settings.
+                // Unity holds PlayerSettings/InputManager in
+                // memory while the editor runs and saves them
+                // back on exit, clobbering whatever the updater
+                // wrote (this reverted Active Input Handling to
+                // Input System package after every update).
+                // The editor guard enforces Linear + Both in
+                // memory instead; complete settings files ship
+                // in the zip for fresh installs.
+                if (rel == "ProjectSettings/ProjectSettings.asset" ||
+                    rel == "ProjectSettings/InputManager.asset" ||
+                    rel == "ProjectSettings/ProjectVersion.txt")
+                    continue;
 
                 // Local header: data follows name + extra fields, whose
                 // lengths can differ from the central directory copy.

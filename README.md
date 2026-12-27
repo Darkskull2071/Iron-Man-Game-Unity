@@ -1,4 +1,20 @@
-# Iron Man Game — Unity Port v0.1.21
+# Iron Man Game — Unity Port v0.1.22
+
+## v0.1.22
+
+**Hotfix: input handling (again), decisively.** Root cause:
+the auto-updater overwrote ProjectSettings.asset while the
+editor held PlayerSettings in memory; Unity saved its
+in-memory copy (Input System package) back over the file,
+reverting Active Input Handling after every update. Fixes:
+updater now skips ProjectSettings.asset / InputManager.asset
+/ ProjectVersion.txt; a complete Unity 6 ProjectSettings.asset
+ships for fresh installs (m_ActiveInputHandler: 2 Both,
+m_ActiveColorSpace: 1 Linear); the editor guard re-enforces
+both on load and before every Play, and logs every Input-ish
+property name if enforcement ever misses. InputManager.asset
+already ships all 16 axes (Horizontal/Vertical/Mouse/Jump/
+Fire/Submit/Cancel/Pad*).
 
 ## v0.1.21
 
