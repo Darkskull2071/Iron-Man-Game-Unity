@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.18";
+        public const string Version = "0.1.19";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;

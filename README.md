@@ -1,4 +1,22 @@
-# Iron Man Game — Unity Port v0.1.18
+# Iron Man Game — Unity Port v0.1.19
+
+## v0.1.19 — cleanup pass + interior tidy
+
+- Interior decluttered and reorganized in the 10x10 chamber:
+  workshop corner aligned (narrower bench, suit frame clear of
+  the tunnel mouth, beam-frame lamps centred), Stark Industries
+  crates in one neat aligned stack, barrels in an aligned pair,
+  one tidy shelf unit with gridded items, cot/chest/suit stands
+  squared up, generator on the west wall.
+- Removed redundant/clipping/floating props (overlapping boxes,
+  inert missiles, floating crystal/box), shrank puddles to the
+  corners, scree tucked against walls only, hanging lamps in an
+  aligned set, pickups laid out in neat perimeter rows (same
+  counts). Centre floor and spawn -> workshop -> tunnel paths
+  are clear. No gameplay, quest, anchor or trigger changes.
+- Cleanup: stale layout comments corrected, .gitignore covers
+  screenshots/blend backups/temp files, old zips archived,
+  editor temp screenshots removed, Console clean.
 
 ## v0.1.18 — 10x10 cave, lamp tunnel to the outside
 
@@ -362,8 +380,6 @@ crepuscular rays.**
 
 ## v0.1.5
 
-## v0.1.5
-
 **Soft directional shadows.** The sun's PCF soft shadows are now
 tuned deterministically in code per F2 tier instead of inheriting
 whatever the editor's QualitySettings happened to be: Low =
@@ -395,9 +411,10 @@ Delivered through the in-game updater: Play → UPDATE on the title
 screen → stop Play → Play again.
 
 Fan-made homage adventure game, ported from the Godot version (v0.1.11).
-Spawn in a cave, build the Mark I from scrap, escape through the
-open tunnel past the turrets to the end pad, then build Mark II
-and Mark III at the cave workshop and reach the pad again.
+Spawn in a small dark cave, build the Mark I from scrap, escape
+through the lamp-lined tunnel past the turrets to the outside
+pad, then build Mark II and Mark III at the cave workshop and
+reach the pad again.
 
 No Marvel assets, logos or dialogue. Models are Kenney CC0
 (www.kenney.nl) — license files in `Assets/Models/`.
@@ -474,6 +491,7 @@ add `Main` scene → choose Mac or Windows → Build.
 | Quality (Low/Med/High) | F2 | — |
 | Fullscreen | F11 | — |
 | Pause | Esc | Start |
+| Mute | M | — |
 
 Note: trigger axis numbers can vary by pad/driver under Unity's legacy
 input. If the triggers don't respond on the Ally, RB fires and holding
@@ -492,9 +510,8 @@ A flies — both always work.
   models, tracking heads) → tunnel-end pad → Mark II (flight,
   repulsors) → Mark III (chargeable unibeam) → tunnel-end pad
 - **No HUD until Mark II**; cycling back to Mark I hides it again
-- Player body visible when you look down, recolored per suit
-  (clothes / bulky grey Mark I / silver Mark II / red-gold Mark III),
-  walk-cycle leg swing, flight lean, camera gauntlets
+- No visible player body (removed v0.1.6; dormant code kept in
+  PlayerBody.cs)
 - Real Kenney CC0 models (turrets, drums, generator, screens,
   crystals, chest, crates, bedroll, hammer, scrap panels)
 - No red glow balls — fuel/medkit read as real objects
@@ -542,14 +559,19 @@ Assets/
   Scenes/Main.unity          single bootstrap scene
   Scripts/
     IronManGame.cs           state, movement, quest, combat
-    WorldBuilder.cs          cave / tunnel / cave workshop (code-built)
-    PlayerBody.cs            first-person body + gauntlets
+    WorldBuilder.cs          cave interior / tunnel / workshop
+    DayNight.cs              sun/sky day-night cycle
+    PostFX.cs                bloom, grade, god rays, motion blur
+    GpuForgeFire.cs          GPU compute forge fire
+    PlayerBody.cs            dormant first-person body (off)
     UiBuilder.cs             menus + Mark II HUD (uGUI, code-built)
     Updater.cs               title-screen auto-updater (GitHub manifest)
-    ObjModelLoader.cs        runtime OBJ loader for Kenney models
+    ObjModelLoader.cs        runtime OBJ loader (Kenney + cave)
     ProceduralAudio.cs       synthesized SFX
   Models/                    Kenney CC0 OBJs + colormap + licenses
   Resources/Models/          runtime copies the loader reads
+  Resources/Shaders/         sky / PostFX / shaft / forge shaders
+Tools/blender_cave.py        Blender cave sculpt script
 Packages/manifest.json       uGUI + built-in modules only
 ProjectSettings/             version, build scenes, input axes
 ```

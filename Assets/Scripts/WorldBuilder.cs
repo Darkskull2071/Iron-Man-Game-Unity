@@ -11,14 +11,14 @@ namespace IronManGame
     /// headless bpy) as ONE faceted low-poly model matching
     /// Tucker's reference: warm tan/brown flat-shaded rock,
     /// darker grey edges, wooden beam frame over the workshop,
-    /// brick forge, green crates. Same v0.1.15 layout/anchors:
-    /// main
-    /// chamber x -22..22, z -19..19 (44x38 m, ~2x the old
-    /// footprint), vaulted ceiling peaking ~15.5 m, larger
-    /// skylight crack, zoned wake alcove (south), workshop
-    /// (north-west), forge (east), storage ledges, suit stands
-    /// (north-east), escape tunnel north to z=-48 with the pad
-    /// at z=-44.5. Spawn (0, 0.1, 15) facing -Z.
+    /// brick forge, Stark Industries crates. Current layout
+    /// (v0.1.18, interior tidied v0.1.19): 10x10 m chamber
+    /// (x/z -5..5, vault ~4.9 m), workshop north-west, suit
+    /// stands north-east, storage east, cot/shelves south,
+    /// lamp-lined tunnel north (z -5..-12.6) opening to an
+    /// outside daylight ledge with the escape pad at z=-14.6.
+    /// Spawn (0, 0.1, 4.2) facing -Z; centre floor and the
+    /// spawn -> workshop -> tunnel paths stay clear of props.
     /// </summary>
     public partial class IronManGame
     {
@@ -1000,9 +1000,9 @@ namespace IronManGame
             Material metal = Mat(new Color(0.48f, 0.50f, 0.54f), 0.55f, 0.75f, 0f, "metal");
             Transform w = _world;
 
-            // Invisible colliders matching the new shell bounds:
-            // chamber x +-22, z +-19, tunnel mouth 6 wide x 6
-            // tall in the north wall. Visible rock is the
+            // Invisible colliders matching the shell bounds:
+            // chamber x/z +-5, tunnel mouth ~2.8 wide in the
+            // north wall. Visible rock is the
             // Blender cave model (BuildBlenderCave).
             Box(w, new Vector3(0f, -0.5f, 0f), new Vector3(10.6f, 1f, 10.6f), floor, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(0f, 2.6f, 5.25f), new Vector3(10.6f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
@@ -1012,8 +1012,7 @@ namespace IronManGame
             Box(w, new Vector3(3.35f, 2.6f, -5.25f), new Vector3(3.9f, 6f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
             Box(w, new Vector3(0f, 4.05f, -5.25f), new Vector3(2.8f, 2.1f, 1f), rock, true).GetComponent<Renderer>().enabled = false;
             // Stepped ceiling colliders approximating the vault
-            // (outer 11.0, mid 12.8, centre 14.7) with the
-            // skylight hole (x -4..1.5, z 6..11) left open in
+            // with the skylight hole left open in
             // the centre slab; sky plug above it stops flight
             // escape but casts no shadow and renders nothing.
             foreach (float sx in new[] { -4.3f, 4.3f })
@@ -1089,34 +1088,36 @@ namespace IronManGame
             Material puddle = Mat(new Color(0.16f, 0.22f, 0.27f), 0.10f, 0.05f);
             foreach (Vector3 p in new[]
             {
-                new Vector3(1.2f, 0.03f, -2.6f), new Vector3(-3.4f, 0.03f, 0.6f),
-                new Vector3(3.2f, 0.03f, 3.4f), new Vector3(-1.6f, 0.03f, 3.6f),
-                new Vector3(4f, 0.03f, -0.6f)
+                new Vector3(3.9f, 0.03f, 3.9f), new Vector3(-3.9f, 0.03f, -3.9f),
+                new Vector3(4.1f, 0.03f, -0.4f)
             })
             {
                 GameObject pool = Cylinder(w, p, 1.5f, 0.05f, puddle);
                 pool.transform.localScale = new Vector3(
-                    Random.Range(2.6f, 3.8f), 0.025f, Random.Range(1.8f, 2.6f));
+                    1.5f, 0.025f, 1.1f);
                 pool.GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off;
             }
-            // Scree and rubble, denser near the walls.
-            for (int i = 0; i < 70; i++)
+            // Scree and rubble tucked against the walls only,
+            // so the centre floor and walk paths stay clear.
+            for (int i = 0; i < 32; i++)
             {
-                float x = Random.Range(-4.6f, 4.6f);
-                float z = Random.Range(-4.6f, 4.6f);
-                if (Mathf.Abs(x) < 1.4f && z < 4.4f) continue;
-                Rock(w, new Vector3(x, 0.10f, z),
-                    Random.Range(0.14f, 0.5f),
+                float t = Random.Range(-4.6f, 4.6f);
+                float edge = Random.Range(4.35f, 4.7f)
+                    * (i % 2 == 0 ? 1f : -1f);
+                Vector3 pos = i % 4 < 2
+                    ? new Vector3(edge, 0.08f, t)
+                    : new Vector3(t, 0.08f, edge);
+                if (Mathf.Abs(pos.x) < 1.6f && pos.z < -4f) continue;
+                Rock(w, pos, Random.Range(0.12f, 0.30f),
                     i % 2 == 0 ? rock : rockDark, 0.58f);
             }
 
             // Hanging work lamps on long cables from the vault.
             foreach (Vector3 p in new[]
             {
-                new Vector3(-2.9f, 2.75f, -4.15f), new Vector3(0.4f, 2.95f, -2.2f),
-                new Vector3(3.2f, 2.85f, -3.4f), new Vector3(-3.2f, 2.85f, 1.6f),
-                new Vector3(3.2f, 2.85f, 2.2f), new Vector3(0f, 2.95f, 3.8f)
+                new Vector3(2.8f, 2.85f, -3.2f), new Vector3(-3.2f, 2.85f, 1.6f),
+                new Vector3(3.2f, 2.85f, 1.6f), new Vector3(0f, 2.95f, 3.6f)
             })
             {
                 float cableTop = CaveCeilingY(p.x, p.z) - 0.2f;
@@ -1140,24 +1141,22 @@ namespace IronManGame
             // generator on the west wall.
             BuildForge();
             BuildWorkbench(CaveBenchPos - Vector3.up, 0f);
-            BuildSuitFrame(new Vector3(-0.7f, 0f, -4.3f));
+            BuildSuitFrame(new Vector3(-0.95f, 0f, -4.35f));
             BuildWorkshopFrame(w);
-            PlaceModel(w, new Vector3(-4.45f, 0f, 3.2f),
+            PlaceModel(w, new Vector3(-4.45f, 0f, 1.6f),
                 "machine_generator", 1.8f, 90f, spaceKit: true);
-            _audio.MakeLoop("hum_loop", new Vector3(-4.45f, 1f, 3.2f), 0.35f, 8f);
-            Sphere(w, new Vector3(-3.8f, 1.3f, 3.2f), 0.08f,
+            _audio.MakeLoop("hum_loop", new Vector3(-4.45f, 1f, 1.6f), 0.35f, 8f);
+            Sphere(w, new Vector3(-3.8f, 1.3f, 1.6f), 0.08f,
                 Mat(new Color(0.45f, 0.95f, 0.75f), 0.3f, 0f, 2.4f))
                 .GetComponent<Renderer>().shadowCastingMode =
                 ShadowCastingMode.Off;
             RegisterProcLight(PointLight(w,
-                new Vector3(-3.7f, 1.35f, 3.2f),
+                new Vector3(-3.7f, 1.35f, 1.6f),
                 new Color(0.55f, 0.95f, 0.80f), 0.7f, 8f),
                 0.18f, 26f);
             // Crystal clusters in the corners and alcoves.
-            PlaceModel(w, new Vector3(-4.6f, 0f, 4.6f), "rock_crystals", 1.9f, 40f, true);
-            PlaceModel(w, new Vector3(4.6f, 0f, -4.6f), "rock_crystals", 1.7f, 137f, true);
-            PlaceModel(w, new Vector3(4.6f, 0f, 4.6f), "rock_crystals", 1.6f, 310f, true);
-            PlaceModel(w, new Vector3(-4.55f, 0.35f, 1.9f), "rock_crystals", 1.2f, 95f, true);
+            PlaceModel(w, new Vector3(-4.65f, 0f, 4.65f), "rock_crystals", 1.3f, 40f, true);
+            PlaceModel(w, new Vector3(4.65f, 0f, -4.65f), "rock_crystals", 1.3f, 137f, true);
             RegisterProcLight(PointLight(w,
                 new Vector3(-4.4f, 0.9f, 4.4f),
                 new Color(0.45f, 0.80f, 1f), 0.55f, 6f),
@@ -1168,45 +1167,39 @@ namespace IronManGame
                 0.10f, 24f);
             // Wake alcove (south): cot on the platform, chest,
             // shelves along the south wall, storage crates.
-            PlaceModel(w, new Vector3(-3.4f, 0f, 4.35f), "chest", 2.6f, 9f);
-            PlaceModel(w, new Vector3(4.35f, 0f, -1.6f), "box", 2.4f, 17f);
-            PlaceModel(w, new Vector3(-4.2f, 0.35f, 2.6f), "box", 2.0f, 71f);
-            Box(w, new Vector3(2.6f, 0.45f, 4.25f), new Vector3(2.4f, 0.18f, 1.2f),
+            PlaceModel(w, new Vector3(-3.9f, 0f, 4.4f), "chest", 2.6f, 0f);
+            Box(w, new Vector3(3.1f, 0.45f, 4.3f), new Vector3(2.4f, 0.18f, 1.2f),
                 crate, true);
-            PlaceModel(w, new Vector3(2.6f, 0.63f, 4.25f), "bedroll", 3.5f, 83f);
-            foreach (float sx in new[] { -1.6f, 1.2f })
+            PlaceModel(w, new Vector3(3.1f, 0.63f, 4.3f), "bedroll", 3.5f, 90f);
+            // One shelf unit on the south wall, items in a neat
+            // aligned grid (spawn at x=0 stays clear).
+            foreach (float upright in new[] { -2.85f, -0.75f })
+                Box(w, new Vector3(upright, 1.35f, 4.65f),
+                    new Vector3(0.1f, 2.7f, 0.65f), crate, true);
+            for (int shelf = 0; shelf < 3; shelf++)
             {
-                for (int shelf = 0; shelf < 3; shelf++)
-                    Box(w, new Vector3(sx, 0.8f + shelf * 0.9f, 4.65f),
-                        new Vector3(2.6f, 0.09f, 0.65f), crate, shelf == 0);
-                for (int i = 0; i < 6; i++)
-                    Box(w, new Vector3(sx + Random.Range(-1.1f, 1.1f),
-                        1.1f + Random.Range(0, 3) * 0.9f, 4.65f),
-                        Vector3.one * Random.Range(0.32f, 0.55f),
-                        i % 2 == 0 ? crate : metal);
+                float sy = 0.55f + shelf * 0.85f;
+                Box(w, new Vector3(-1.8f, sy, 4.65f),
+                    new Vector3(2.2f, 0.09f, 0.65f), crate, shelf == 0);
+                for (int i = 0; i < 4; i++)
+                    Box(w, new Vector3(-2.55f + i * 0.52f,
+                        sy + 0.24f, 4.65f),
+                        new Vector3(0.4f, 0.4f, 0.45f),
+                        (i + shelf) % 2 == 0 ? crate : metal);
             }
             // Drums around the zones.
             foreach (Vector3 p in new[]
             {
-                new Vector3(4.55f, 0f, 3.1f),
-                new Vector3(4.55f, 0f, 0.9f), new Vector3(-1.9f, 0f, 4.45f)
+                new Vector3(4.55f, 0f, 1.7f),
+                new Vector3(4.55f, 0f, 2.6f)
             })
-                PlaceModel(w, p, "barrel", 3.6f, Random.Range(0f, 360f), true);
+                PlaceModel(w, p, "barrel", 3.6f, 0f, true);
 
             // Stacked green crates + inert storage props
             // (reference dressing, east storage side).
             Material greenCrate = Mat(new Color(0.36f, 0.45f, 0.30f),
                 0.85f, 0f, 0f, "wood");
             BuildStarkCrates(w, greenCrate);
-            foreach (float mz in new[] { 1.9f, 2.6f })
-            {
-                Cylinder(w, new Vector3(4.6f, 0.85f, mz), 0.24f,
-                    1.7f, Mat(new Color(0.25f, 0.38f, 0.28f), 0.55f,
-                        0.4f, 0f, "metal"), collider: true);
-                Cone(w, new Vector3(4.6f, 1.95f, mz), 0.24f, 0.5f,
-                    Mat(new Color(0.75f, 0.78f, 0.82f), 0.35f, 0.85f,
-                        0f, "metal"), pointDown: false);
-            }
 
             // Warning lamp above the tunnel mouth (door itself
             // was removed in v0.1.12; passage stays open).
@@ -1318,35 +1311,35 @@ namespace IronManGame
         /// (reference dressing): four posts, side + cross beams,
         /// two hanging cone lamps with warm light pooling on the
         /// bench/suit frame. Posts stand clear of the bench
-        /// (-11,-13) and suit frame (-6.5,-15.8) anchors.</summary>
+        /// (-2.9,-4.15) and suit frame (-0.95,-4.35) anchors.</summary>
         private void BuildWorkshopFrame(Transform w)
         {
             Material beam = Mat(new Color(0.42f, 0.29f, 0.17f),
                 0.85f, 0f, 0f, "wood");
             Material shade = Mat(new Color(0.16f, 0.20f, 0.24f),
                 0.5f, 0.6f, 0f, "metal");
-            foreach (float px in new[] { -4.7f, -0.9f })
-            foreach (float pz in new[] { -4.7f, -1.2f })
+            foreach (float px in new[] { -4.7f, -0.7f })
+            foreach (float pz in new[] { -4.7f, -1.0f })
                 Box(w, new Vector3(px, 1.45f, pz),
                     new Vector3(0.26f, 2.9f, 0.26f), beam, true);
-            foreach (float pz in new[] { -4.7f, -1.2f })
-                Box(w, new Vector3(-2.8f, 3.0f, pz),
-                    new Vector3(4.0f, 0.28f, 0.32f), beam, true);
-            foreach (float px in new[] { -4.7f, -2.8f, -0.9f })
-                Box(w, new Vector3(px, 3.22f, -2.95f),
-                    new Vector3(0.28f, 0.24f, 3.7f), beam, true);
-            foreach (float lx in new[] { -3.9f, -1.9f })
+            foreach (float pz in new[] { -4.7f, -1.0f })
+                Box(w, new Vector3(-2.7f, 3.0f, pz),
+                    new Vector3(4.2f, 0.28f, 0.32f), beam, true);
+            foreach (float px in new[] { -4.7f, -2.7f, -0.7f })
+                Box(w, new Vector3(px, 3.22f, -2.85f),
+                    new Vector3(0.28f, 0.24f, 3.9f), beam, true);
+            foreach (float lx in new[] { -3.7f, -1.7f })
             {
-                Cylinder(w, new Vector3(lx, 2.85f, -2.95f), 0.02f,
+                Cylinder(w, new Vector3(lx, 2.85f, -2.85f), 0.02f,
                     0.7f, Mat(new Color(0.1f, 0.1f, 0.1f), 0.8f));
-                Cone(w, new Vector3(lx, 2.48f, -2.95f), 0.42f,
+                Cone(w, new Vector3(lx, 2.48f, -2.85f), 0.42f,
                     0.36f, shade, pointDown: false);
-                Sphere(w, new Vector3(lx, 2.34f, -2.95f), 0.13f,
+                Sphere(w, new Vector3(lx, 2.34f, -2.85f), 0.13f,
                     Mat(new Color(1f, 0.85f, 0.55f), 0.3f, 0f, 2.2f))
                     .GetComponent<Renderer>().shadowCastingMode =
                     ShadowCastingMode.Off;
                 RegisterProcLight(PointLight(w,
-                    new Vector3(lx, 2.18f, -2.95f),
+                    new Vector3(lx, 2.18f, -2.85f),
                     new Color(1f, 0.80f, 0.52f), 1.7f, 8f),
                     0.04f, 38f);
             }
@@ -1368,34 +1361,32 @@ namespace IronManGame
             stark.SetFloat("_Glossiness", 0.25f);
             Material grey = Mat(new Color(0.42f, 0.44f, 0.42f),
                 0.7f, 0.35f, 0f, "metal");
-            // East storage stack.
-            Box(w, new Vector3(4.15f, 0.55f, -3.15f),
+            // East storage: one neat aligned stack + grey crate
+            // in a row along the east wall.
+            Box(w, new Vector3(4.25f, 0.55f, -2.2f),
                 new Vector3(1.5f, 1.1f, 1.1f), stark, true,
                 new Vector3(0f, -90f, 0f));
-            Box(w, new Vector3(4.2f, 1.5f, -3.2f),
+            Box(w, new Vector3(4.25f, 1.5f, -2.2f),
                 new Vector3(1.3f, 0.8f, 1.0f), stark, true,
-                new Vector3(0f, -84f, 0f));
-            Box(w, new Vector3(4.3f, 0.4f, -1.55f),
+                new Vector3(0f, -90f, 0f));
+            Box(w, new Vector3(4.3f, 0.4f, -0.85f),
                 new Vector3(1.1f, 0.8f, 0.95f), grey, true,
-                new Vector3(0f, -97f, 0f));
-            // Open crate with scrap by the workshop (west wall).
-            Box(w, new Vector3(-4.35f, 0.3f, -0.85f),
+                new Vector3(0f, -90f, 0f));
+            // Open crate with scrap by the workshop (west wall,
+            // clear of the forge footprint).
+            Box(w, new Vector3(-4.4f, 0.3f, 0.1f),
                 new Vector3(1.05f, 0.6f, 0.9f), stark, true,
                 new Vector3(0f, 90f, 0f));
-            Box(w, new Vector3(-4.62f, 0.62f, -0.85f),
-                new Vector3(0.08f, 0.85f, 0.92f), greenCrate, false,
-                new Vector3(0f, 0f, 24f));
+            Box(w, new Vector3(-4.78f, 0.45f, 0.1f),
+                new Vector3(0.08f, 0.9f, 0.92f), greenCrate, false,
+                new Vector3(0f, 0f, 18f));
             for (int i = 0; i < 4; i++)
-                Box(w, new Vector3(
-                        -4.35f + Random.Range(-0.28f, 0.28f),
-                        0.62f + i * 0.05f,
-                        -0.85f + Random.Range(-0.24f, 0.24f)),
+                Box(w, new Vector3(-4.4f, 0.62f + i * 0.07f, 0.1f),
                     new Vector3(0.42f, 0.07f, 0.3f),
                     Mat(new Color(0.55f, 0.52f, 0.48f), 0.6f, 0.82f,
                         0f, "suit"),
                     false,
-                    new Vector3(Random.Range(-18f, 18f),
-                        Random.Range(0f, 180f), Random.Range(-14f, 14f)));
+                    new Vector3(0f, i * 12f, 0f));
         }
 
         private Texture2D StarkCrateTexture()
@@ -1546,7 +1537,7 @@ namespace IronManGame
             Transform w = _world;
             Material stone = Mat(new Color(0.62f, 0.34f, 0.24f), 0.95f, 0f, 0f, "rock");
             Material metal = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
-            // Forge body on the east wall (v0.1.15: x 20.4, z -9)
+            // Forge body on the west wall (x -4.1, z -1.9)
             // with hood + chimney reaching into the vault.
             Box(w, new Vector3(-4.1f, 0.75f, -1.9f), new Vector3(1.6f, 1.5f, 2.4f),
                 stone, true);
@@ -1615,22 +1606,22 @@ namespace IronManGame
             Transform b = bench.transform;
             Material top = Mat(new Color(0.66f, 0.55f, 0.42f), 0.8f, 0f, 0f, "wood");
             Material legs = Mat(new Color(0.36f, 0.37f, 0.40f), 0.5f, 0.85f, 0f, "metal");
-            Box(b, new Vector3(0f, 1f, 0f), new Vector3(3.4f, 0.16f, 1.3f), top, true);
-            foreach (float sx in new[] { -1.5f, 1.5f })
+            Box(b, new Vector3(0f, 1f, 0f), new Vector3(2.6f, 0.16f, 1.3f), top, true);
+            foreach (float sx in new[] { -1.15f, 1.15f })
             foreach (float sz in new[] { -0.5f, 0.5f })
                 Box(b, new Vector3(sx, 0.5f, sz), new Vector3(0.14f, 1f, 0.14f),
                     legs, true);
             // Monitor with glowing schematic, computer screen model, hammer.
-            Box(b, new Vector3(-1.15f, 1.62f, -0.32f), new Vector3(1.05f, 0.68f, 0.07f),
-                legs, false, new Vector3(-6f, 14f, 0f));
-            Box(b, new Vector3(-1.13f, 1.62f, -0.27f), new Vector3(0.92f, 0.55f, 0.03f),
+            Box(b, new Vector3(-0.75f, 1.62f, -0.32f), new Vector3(1.05f, 0.68f, 0.07f),
+                legs, false, new Vector3(-6f, 0f, 0f));
+            Box(b, new Vector3(-0.75f, 1.62f, -0.27f), new Vector3(0.92f, 0.55f, 0.03f),
                 Mat(new Color(0.12f, 0.52f, 0.78f), 0.25f, 0f, 2f),
-                false, new Vector3(-6f, 14f, 0f));
-            PlaceModel(b, new Vector3(1.32f, 1.08f, -0.36f),
-                "desk_computerScreen", 1.05f, -20f, spaceKit: true, castShadow: false);
-            GameObject hammer = PlaceModel(b, new Vector3(0.42f, 1.13f, 0.44f),
-                "tool-hammer", 2.4f, 34f, castShadow: false);
-            hammer.transform.rotation = Quaternion.Euler(0f, 34f, 90f);
+                false, new Vector3(-6f, 0f, 0f));
+            PlaceModel(b, new Vector3(0.85f, 1.08f, -0.36f),
+                "desk_computerScreen", 1.05f, 0f, spaceKit: true, castShadow: false);
+            GameObject hammer = PlaceModel(b, new Vector3(0.35f, 1.13f, 0.4f),
+                "tool-hammer", 2.4f, 0f, castShadow: false);
+            hammer.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
             RegisterProcLight(PointLight(b,
                 new Vector3(0f, 2.1f, 0.4f),
                 new Color(0.85f, 0.92f, 1f), 0.65f, 7f),
@@ -1833,7 +1824,7 @@ namespace IronManGame
             Material floor = Mat(new Color(0.32f, 0.27f, 0.22f), 1f);
             Material crate = Mat(new Color(0.55f, 0.44f, 0.30f), 0.85f, 0f, 0f, "wood");
 
-            // Tunnel z -19..-48, 10 wide, 9 tall arched.
+            // Tunnel z -5..-12.6, ~3.2 wide, ~3.4 tall.
             // Invisible colliders; visible shell is the Blender
             // cave model built in BuildCave.
             Box(w, new Vector3(0f, -0.5f, -8.8f), new Vector3(4.2f, 1f, 8.2f), floor, true).GetComponent<Renderer>().enabled = false;
@@ -1878,9 +1869,9 @@ namespace IronManGame
                 new Vector3(-1.18f, 0.4f, -11.6f)
             })
                 Box(w, p, Vector3.one * 0.8f, crate, true,
-                    new Vector3(0f, Random.Range(-11f, 11f), 0f));
+                    new Vector3(0f, 0f, 0f));
 
-            // Escape pad at the tunnel end (z=-44.5).
+            // Escape pad on the outside ledge (z=-14.6).
             Cylinder(w, new Vector3(0f, 0.12f, -14.6f), 1.45f,
                 0.24f, Mat(new Color(0.42f, 0.44f, 0.48f),
                     0.6f, 0.5f, 0f, "metal"), collider: true);
@@ -1919,7 +1910,7 @@ namespace IronManGame
                 var stand = new GameObject("SuitStand" + mark);
                 stand.transform.SetParent(w, false);
                 stand.transform.position = new Vector3(
-                    0.2f + mark * 1.35f, 0.1f, -4.35f);
+                    0.2f + mark * 1.3f, 0.1f, -4.35f);
                 Transform st = stand.transform;
                 Cylinder(st, new Vector3(0f, 0.12f, 0f), 0.55f, 0.24f,
                     Mat(new Color(0.30f, 0.31f, 0.34f), 0.5f, 0.8f, 0f, "metal"));
@@ -2023,46 +2014,45 @@ namespace IronManGame
 
         private void BuildPickups()
         {
-            // v0.1.15: spread across the bigger cave zones
-            // (ledges, workshop, forge, storage, tunnel).
-            // Totals unchanged: cells/scrap/fuel/cores cover
-            // every build stage with spares.
+            // v0.1.19 interior tidy: same pickup counts, laid
+            // out in neat perimeter rows in front of each zone
+            // so the centre floor and walk paths stay clear.
             foreach (Vector3 p in new[]
             {
-                new Vector3(-4.2f, 0.75f, 2.6f), new Vector3(4.2f, 0.8f, -3.2f),
-                new Vector3(4.3f, 0.8f, 3.6f), new Vector3(-1.8f, 0.8f, -4.4f)
+                new Vector3(-4.35f, 0.75f, -4.35f), new Vector3(0.9f, 0.8f, -3.5f),
+                new Vector3(-3.6f, 0.8f, 2.8f), new Vector3(4.35f, 0.8f, 4.35f)
             }) AddPickup("cell", p);
             foreach (Vector3 p in new[]
             {
-                new Vector3(-4.4f, 0.8f, -3.4f), new Vector3(4.4f, 0.8f, 0.2f),
-                new Vector3(-2.2f, 0.8f, 4.4f), new Vector3(3.6f, 0.8f, 4.3f),
-                new Vector3(-3.8f, 0.8f, 0.9f), new Vector3(2.4f, 0.8f, -4.4f),
-                new Vector3(-0.9f, 0.8f, -2.8f), new Vector3(1.0f, 0.8f, -6.2f),
-                new Vector3(-1.0f, 0.8f, -8.8f), new Vector3(1.0f, 0.8f, -11.8f),
-                new Vector3(-4.3f, 0.8f, -1.2f), new Vector3(4.3f, 0.8f, 2.4f),
-                new Vector3(-3f, 0.8f, 3.8f), new Vector3(2f, 0.8f, -3.2f),
-                new Vector3(-0.6f, 0.8f, 4.5f), new Vector3(3.8f, 0.8f, -4.2f)
+                new Vector3(-3.6f, 0.8f, -3.3f), new Vector3(-1.9f, 0.8f, -3.3f),
+                new Vector3(1.5f, 0.8f, -3.5f), new Vector3(2.8f, 0.8f, -3.5f),
+                new Vector3(4.1f, 0.8f, -3.5f), new Vector3(3.55f, 0.8f, -2.2f),
+                new Vector3(3.55f, 0.8f, -0.85f), new Vector3(3.7f, 0.8f, 0.6f),
+                new Vector3(-3.6f, 0.8f, 0.1f), new Vector3(-3.6f, 0.8f, 1.6f),
+                new Vector3(-3.1f, 0.8f, 3.7f), new Vector3(-1.8f, 0.8f, 3.7f),
+                new Vector3(1.3f, 0.8f, 3.6f), new Vector3(2.6f, 0.8f, 3.6f),
+                new Vector3(1.0f, 0.8f, -6.2f), new Vector3(-1.0f, 0.8f, -8.8f)
             }) AddPickup("scrap", p);
             foreach (Vector3 p in new[]
             {
-                new Vector3(4.45f, 0.9f, -2.8f), new Vector3(-4.45f, 0.9f, -3.6f),
-                new Vector3(4.4f, 0.8f, 1.8f)
+                new Vector3(4.45f, 0.9f, 0.55f), new Vector3(-4.45f, 0.9f, 2.5f),
+                new Vector3(4.45f, 0.9f, 3.55f)
             }) AddPickup("fuel", p);
-            AddPickup("medkit", new Vector3(1.4f, 0.8f, 4.3f));
+            AddPickup("medkit", new Vector3(1.85f, 0.8f, 4.4f));
             AddPickup("medkit", new Vector3(1.05f, 0.9f, -10.6f));
             foreach (Vector3 p in new[]
             {
-                new Vector3(-3.6f, 0.9f, -4.4f),
-                new Vector3(4.4f, 0.9f, -1.4f),
-                new Vector3(-4.4f, 0.9f, 1.2f),
+                new Vector3(-2.9f, 0.9f, -3.3f),
+                new Vector3(3.55f, 0.9f, -3.5f),
+                new Vector3(-4.4f, 0.9f, 0.85f),
                 new Vector3(1.05f, 0.9f, -7.4f),
                 new Vector3(-1.05f, 0.9f, -9.8f),
                 new Vector3(1.05f, 0.9f, -12.2f),
-                new Vector3(3.6f, 0.9f, 4.4f),
-                new Vector3(-1.6f, 0.9f, -4.45f)
+                new Vector3(3.9f, 0.9f, 3.6f),
+                new Vector3(-0.95f, 0.9f, -3.45f)
             }) AddPickup("core", p);
             AddPickup("medkit", new Vector3(-1.5f, 0.9f, -14.2f));
-            AddPickup("medkit", new Vector3(4.4f, 0.9f, 4.4f));
+            AddPickup("medkit", new Vector3(-4.4f, 0.9f, 3.55f));
         }
 
         private void BuildTurrets()
