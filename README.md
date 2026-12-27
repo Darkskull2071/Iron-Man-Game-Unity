@@ -1,6 +1,14 @@
-# Iron Man Game — Unity Port v0.1.22
+# Iron Man Game — Unity Port v0.1.23
 
-## v0.1.22
+## v0.1.23
+
+**Hotfix: menu text/font.** Title buttons rendered as blank blue
+rectangles — the built-in font lookup returned null, so every label
+was invisible. UiFont now falls back LegacyRuntime.ttf -> Arial.ttf
+-> OS fonts (Segoe UI/Arial/Helvetica) and logs which font loaded.
+Buttons restyled dark translucent with a selected state. Material
+render queues clamped to HDRP's 2449 cap.
+
 
 **Hotfix: input handling (again), decisively.** Root cause:
 the auto-updater overwrote ProjectSettings.asset while the

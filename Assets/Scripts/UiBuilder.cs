@@ -34,13 +34,32 @@ namespace IronManGame
         private Image _whiteFlash;
         private string _promptCache = "<none>";
 
+        private bool _fontLogged;
         private Font UiFont()
         {
+            if (_font != null) return _font;
+            // Unity 6 removed Arial.ttf as the built-in font;
+            // LegacyRuntime.ttf is its replacement, but some
+            // installs return null for both, which renders every
+            // label invisible (v0.1.22 title screen). Fall back
+            // to OS fonts, which always exist on Windows/Mac.
+            _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            if (_font == null)
+                _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
             if (_font == null)
             {
-                _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+                string[] osFonts = { "Segoe UI", "Arial", "Helvetica",
+                    "Verdana", "Tahoma" };
+                _font = Font.CreateDynamicFontFromOSFont(osFonts, 32);
+            }
+            if (!_fontLogged)
+            {
+                _fontLogged = true;
                 if (_font == null)
-                    _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+                    Debug.LogError("IronManGame: no UI font found; "
+                        + "menu text will be invisible.");
+                else
+                    Debug.Log("IronManGame: UI font = " + _font.name);
             }
             return _font;
         }
@@ -94,12 +113,13 @@ namespace IronManGame
             var go = new GameObject("Button_" + text, typeof(RectTransform));
             go.transform.SetParent(parent, false);
             var image = go.AddComponent<Image>();
-            image.color = new Color(0.10f, 0.22f, 0.38f, 0.92f);
+            image.color = new Color(0.04f, 0.07f, 0.12f, 0.82f);
             var button = go.AddComponent<Button>();
             ColorBlock colors = button.colors;
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1.25f, 1.25f, 1.25f);
             colors.pressedColor = new Color(0.75f, 0.85f, 1f);
+            colors.selectedColor = new Color(1.35f, 1.30f, 1.10f);
             button.colors = colors;
             button.onClick.AddListener(onClick);
             Rect(go, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos,
@@ -169,7 +189,7 @@ namespace IronManGame
                 new Vector2(1100f, 100f), bold: true);
             MakeText(t, "Version " + Version, 26, center, new Vector2(0f, 82f),
                 new Vector2(600f, 40f), color: new Color(0.95f, 0.80f, 0.45f));
-            var startButton = MakeButton(t, "▶  START",
+            var startButton = MakeButton(t, "START",
                 new Vector2(0f, -6f), OnStart);
             // Pre-select START so controller/keyboard navigation
             // (Ally sticks + A, or Enter) works without a mouse.

@@ -93,7 +93,7 @@ namespace IronManGame
                     new Vector3(4f, 5f, 4f));
                 _material = new Material(shader);
                 _material.hideFlags = HideFlags.HideAndDontSave;
-                _material.renderQueue = 3000; // before the shaft
+                _material.renderQueue = 2440; // before the shaft
                 // HDRP exposure/ACES eats more energy than the
                 // built-in path; scale up so flame cores clear
                 // the 1.1 bloom threshold without clipping white.

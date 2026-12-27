@@ -644,7 +644,7 @@ namespace IronManGame
                 mat.SetColor("_EmissiveColor", color);
                 mat.SetFloat("_EmissiveIntensity", 8f);
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                mat.renderQueue = 3000;
+                mat.renderQueue = 2440;
             }
             else
             {
@@ -659,7 +659,7 @@ namespace IronManGame
                 mat.DisableKeyword("_ALPHATEST_ON");
                 mat.EnableKeyword("_ALPHABLEND_ON");
                 mat.DisableKeyword("_ALPHAPREMULTIPLY_ON");
-                mat.renderQueue = 3000;
+                mat.renderQueue = 2440;
                 mat.EnableKeyword("_EMISSION");
                 mat.SetColor("_EmissionColor", color * 1.4f);
             }
@@ -1010,7 +1010,7 @@ namespace IronManGame
                 particleMat.SetFloat("_BlendMode", 1f);
             if (particleMat.HasProperty("_AlphaCutoffEnable"))
                 particleMat.SetFloat("_AlphaCutoffEnable", 0f);
-            particleMat.renderQueue = 3000;
+            particleMat.renderQueue = 2440;
             renderer.material = particleMat;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;
@@ -1333,7 +1333,7 @@ namespace IronManGame
             // After opaque + most transparents, before HUD (canvas
             // overlay draws last regardless). No collider is ever
             // added, so raycasts/interaction are unaffected.
-            mat.renderQueue = 3050;
+            mat.renderQueue = 2449;
             // Registered for the day/night cycle (v0.1.9): shaft
             // intensity/colour follow sun elevation.
             _shaftMats.Add(mat);
@@ -2444,7 +2444,7 @@ namespace IronManGame
                 dirt.SetFloat("_TransparentDepthWrite", 0f);
                 dirt.SetFloat("_Smoothness", 0.25f);
                 dirt.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-                dirt.renderQueue = 2990;
+                dirt.renderQueue = 2390;
             }
             dirt.color = new Color(0.16f, 0.13f, 0.10f, 0.85f);
             dirt.SetFloat("_Mode", 3f);
@@ -2456,7 +2456,7 @@ namespace IronManGame
             dirt.EnableKeyword("_ALPHABLEND_ON");
             dirt.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             dirt.mainTexture = DecalTexture();
-            dirt.renderQueue = 2990;
+            dirt.renderQueue = 2390;
             for (int i = 0; i < 16; i++)
             {
                 float x = -2.2f + CaveNoise(i * 1.31f, 4f, 61f) * 4.4f;
