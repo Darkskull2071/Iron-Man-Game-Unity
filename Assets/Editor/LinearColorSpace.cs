@@ -34,6 +34,8 @@ namespace IronManGame.Editor
     {
         static LinearColorSpace()
         {
+            Debug.Log("IronManGame: editor guard "
+                + "v0.1.25 ran.");
             EnforceProjectSettings();
             // v0.1.22: input handling kept reverting after
             // auto-updates — the updater overwrote
@@ -48,7 +50,11 @@ namespace IronManGame.Editor
             };
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.delayCall += () =>
-                CleanScene(SceneManager.GetActiveScene());
+            {
+                for (int i = 0;
+                    i < SceneManager.sceneCount; i++)
+                    CleanScene(SceneManager.GetSceneAt(i));
+            };
             // Missing-script warnings persisted through
             // v0.1.23: they are on runtime-created objects
             // (not in the saved scene), so edit-mode scene
@@ -58,8 +64,23 @@ namespace IronManGame.Editor
             EditorApplication.playModeStateChanged += state =>
             {
                 if (state == PlayModeStateChange.EnteredPlayMode)
-                    EditorApplication.delayCall +=
-                        StripRuntimeMissingScripts;
+                {
+                    // Objects spawn over the first frames;
+                    // strip repeatedly for ~5 s of Play.
+                    double until = EditorApplication
+                        .timeSinceStartup + 5.0;
+                    EditorApplication.CallbackFunction tick
+                        = null;
+                    tick = () =>
+                    {
+                        StripRuntimeMissingScripts();
+                        if (EditorApplication.timeSinceStartup
+                                > until
+                            || !EditorApplication.isPlaying)
+                            EditorApplication.update -= tick;
+                    };
+                    EditorApplication.update += tick;
+                }
             };
         }
 
@@ -159,8 +180,11 @@ namespace IronManGame.Editor
                             + "(HDRP requirement). Unity may "
                             + "reimport assets once.");
                     if (!inputDone)
+                        // v0.1.25: Tucker's Console proved
+                        // the serialized name is
+                        // activeInputHandler (no m_ prefix).
                         inputDone = TrySetInt(so,
-                            "m_ActiveInputHandler", 2,
+                            "activeInputHandler", 2,
                             "active Input handling set to "
                             + "Both (legacy Input + Input "
                             + "System package). Restart the "
@@ -226,13 +250,19 @@ namespace IronManGame.Editor
                 if (current != null && current.Equals(value))
                     return true;
                 prop.SetValue(null, value, null);
+                object readback = prop.GetValue(null, null);
                 Debug.Log("IronManGame: active Input handling "
-                    + "set to Both via PlayerSettings. "
+                    + "set to Both via PlayerSettings "
+                    + "(readback: " + readback + "). "
                     + "Restart the editor if Unity asks.");
-                return true;
+                return readback != null
+                    && readback.Equals(value);
             }
-            catch (System.Exception)
+            catch (System.Exception e)
             {
+                Debug.LogWarning("IronManGame: "
+                    + "PlayerSettings.activeInputHandler "
+                    + "reflection failed: " + e.Message);
                 return false;
             }
         }
@@ -244,11 +274,29 @@ namespace IronManGame.Editor
         {
             SerializedProperty prop = so.FindProperty(property);
             if (prop == null) return false;
-            if (prop.intValue != value)
+            bool isEnum = prop.propertyType
+                == SerializedPropertyType.Enum;
+            int current = isEnum
+                ? prop.enumValueIndex : prop.intValue;
+            if (current != value)
             {
-                prop.intValue = value;
+                if (isEnum) prop.enumValueIndex = value;
+                else prop.intValue = value;
+                so.ApplyModifiedProperties();
+                AssetDatabase.SaveAssets();
                 Debug.Log("IronManGame: " + logMessage);
             }
+            // Readback so the Console proves the value.
+            var verify = new SerializedObject(
+                so.targetObject);
+            SerializedProperty vp =
+                verify.FindProperty(property);
+            if (vp != null)
+                Debug.Log("IronManGame: " + property
+                    + " = " + (vp.propertyType
+                        == SerializedPropertyType.Enum
+                        ? vp.enumValueIndex : vp.intValue)
+                    + " (2 = Both / 1 = Linear).");
             return true;
         }
     }

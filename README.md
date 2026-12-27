@@ -1,4 +1,8 @@
-# Iron Man Game — Unity Port v0.1.24
+# Iron Man Game — Unity Port v0.1.25
+
+## v0.1.25
+
+Hotfix: input enforcement — editor guard sets the real serialized `activeInputHandler` property to Both with Console readback; scene skybox/missing-script cleanup strengthened.
 
 ## v0.1.24
 
