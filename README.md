@@ -1,6 +1,13 @@
-# Iron Man Game — Unity Port v0.1.23
+# Iron Man Game — Unity Port v0.1.24
 
-## v0.1.23
+## v0.1.24
+
+**Console cleanup.** Ambient static-colour reflection miss accepted
+(HDRP 17 has no such field; fills/probe carry ambient, RenderSettings
+slate set directly). Procedural Sky cleared unconditionally in editor
+guard + at runtime. Missing-script components stripped from runtime
+objects on Play (they were never in the saved scene).
+
 
 **Hotfix: menu text/font.** Title buttons rendered as blank blue
 rectangles — the built-in font lookup returned null, so every label

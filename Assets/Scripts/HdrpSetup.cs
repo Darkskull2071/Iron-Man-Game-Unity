@@ -316,12 +316,23 @@ namespace IronManGame
                 // in v0.1.18). If every name still misses, the
                 // cave ambient is carried by the bounce/fill
                 // lights + reflection probe regardless.
-                SetParamAny(env,
-                    new Color(0.30f, 0.42f, 0.62f),
-                    "staticLightingSkyAmbientColor",
-                    "staticAmbientSkyColor",
-                    "skyAmbientColor", "ambientSkyColor",
-                    "staticAmbientColor", "ambientColor");
+                // HDRP 17 VisualEnvironment has no static
+                // ambient *colour* field (skyAmbientMode picks
+                // Dynamic/Static sky ambient; colour comes
+                // from the sky itself) — every candidate name
+                // missed in Tucker's Console through v0.1.23.
+                // Accept it: slate ambient is carried by
+                // RenderSettings + bounce/fill lights +
+                // reflection probe, which is what has been
+                // lighting the cave anyway. No more miss log.
+                RenderSettings.ambientLight =
+                    new Color(0.30f, 0.42f, 0.62f);
+                RenderSettings.ambientIntensity = 1.0f;
+                // Deprecated Procedural Sky: clear any scene
+                // skybox at runtime too, not just in the
+                // editor guard — HDRP Physically Based Sky
+                // (volume) owns the sky.
+                RenderSettings.skybox = null;
                 object sky = AddOverride(profile,
                     hd + "PhysicallyBasedSky");
                 SetParamAny(sky, 0.6f, "aerosolDensity");

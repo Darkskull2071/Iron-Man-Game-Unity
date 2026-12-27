@@ -49,6 +49,18 @@ namespace IronManGame.Editor
             EditorSceneManager.sceneOpened += OnSceneOpened;
             EditorApplication.delayCall += () =>
                 CleanScene(SceneManager.GetActiveScene());
+            // Missing-script warnings persisted through
+            // v0.1.23: they are on runtime-created objects
+            // (not in the saved scene), so edit-mode scene
+            // cleaning never sees them. Strip every loaded
+            // object once Play starts, DontDestroyOnLoad
+            // included.
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.EnteredPlayMode)
+                    EditorApplication.delayCall +=
+                        StripRuntimeMissingScripts;
+            };
         }
 
         private static void OnSceneOpened(Scene scene,
@@ -67,10 +79,12 @@ namespace IronManGame.Editor
                 || EditorApplication.isPlayingOrWillChangePlaymode)
                 return;
             bool changed = false;
-            if (RenderSettings.skybox != null
-                && RenderSettings.skybox.shader != null
-                && RenderSettings.skybox.shader.name
-                    == "Skybox/Procedural")
+            // Any scene skybox, not just Skybox/Procedural:
+            // the shader-name check missed on Tucker's
+            // machine (warning persisted through v0.1.23).
+            // HDRP volume sky owns the sky; a scene skybox
+            // is always legacy here.
+            if (RenderSettings.skybox != null)
             {
                 RenderSettings.skybox = null;
                 changed = true;
@@ -93,6 +107,26 @@ namespace IronManGame.Editor
                 EditorSceneManager.MarkSceneDirty(scene);
                 EditorSceneManager.SaveScene(scene);
             }
+        }
+
+        private static void StripRuntimeMissingScripts()
+        {
+            int removed = 0;
+            var names = new System.Collections.Generic
+                .List<string>();
+            foreach (GameObject go in Resources
+                .FindObjectsOfTypeAll<GameObject>())
+            {
+                if (go == null || !go.scene.IsValid())
+                    continue;
+                int n = GameObjectUtility
+                    .RemoveMonoBehavioursWithMissingScript(go);
+                if (n > 0) { removed += n; names.Add(go.name); }
+            }
+            if (removed > 0)
+                Debug.Log("IronManGame: stripped " + removed
+                    + " runtime missing-script component(s) from: "
+                    + string.Join(", ", names.ToArray()));
         }
 
         private static int StripMissingScripts(Transform t)
