@@ -36,7 +36,7 @@ namespace IronManGame.Editor
         static LinearColorSpace()
         {
             Debug.Log("IronManGame: editor guard "
-                + "v0.1.27 ran.");
+                + "v0.1.28 ran.");
             EnforceProjectSettings();
             // v0.1.22: input handling kept reverting after
             // auto-updates — the updater overwrote

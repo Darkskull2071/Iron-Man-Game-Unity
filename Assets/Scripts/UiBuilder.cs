@@ -140,7 +140,9 @@ namespace IronManGame
             var entry = new ManualButton
             {
                 Name = text,
-                Action = onClick,
+                // v0.1.28: UnityAction does not implicitly
+                // convert to System.Action; wrap it.
+                Action = () => { if (onClick != null) onClick(); },
                 BaseColor = image.color
             };
             // Both EventSystem and manual hit-testing route

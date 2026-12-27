@@ -1,4 +1,8 @@
-# Iron Man Game — Unity Port v0.1.27
+# Iron Man Game — Unity Port v0.1.28
+
+## v0.1.28
+
+Hotfix: menu compile — UiBuilder manual-button registry stored the MakeButton UnityAction in a System.Action field, which does not implicitly convert (CS0029), so v0.1.27 did not compile. The callback is now wrapped in a lambda. Whole project audited for UnityAction/System.Action and similar delegate mismatches; no others found.
 
 ## v0.1.27
 
