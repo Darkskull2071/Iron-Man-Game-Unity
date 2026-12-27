@@ -39,7 +39,7 @@ namespace IronManGame
         private static readonly Vector3 ShaftAuthoredDir =
             new Vector3(0.355f, -0.743f, -0.567f).normalized;
         private static readonly Vector3 CrackTop =
-            new Vector3(-1.25f, 14.55f, 8.5f);
+            new Vector3(-0.62f, 7.3f, 4.25f);
 
         private float _dayHour = DayStartHour;
         private Material _skyMat;      // null = fallback sky
@@ -179,7 +179,7 @@ namespace IronManGame
                 new Color(0.38f, 0.34f, 0.28f),
                 new Color(0.34f, 0.24f, 0.18f),
                 dayFactor, sunsetFactor);
-            RenderSettings.ambientIntensity = 1.25f;
+            RenderSettings.ambientIntensity = 0.80f; // v0.1.17 dark cave
             // Cave haze (v0.1.13): warm dust-grey fog, denser
             // than the old outdoor fog so lamp/sun light has
             // air to read against inside the cave.
@@ -191,7 +191,7 @@ namespace IronManGame
             // v0.1.15: bigger chamber, thinner fog so the far
             // wall stays readable.
             RenderSettings.fogDensity = Mathf.Lerp(
-                0.006f, 0.0045f, dayFactor);
+                0.011f, 0.0085f, dayFactor);
 
             // Crepuscular shaft + sun spot follow the sun:
             // full strength late morning, warm and fading at

@@ -14,6 +14,12 @@ namespace IronManGame
     /// deterministic: materials (colors + optional colormap texture)
     /// are baked into "#mat" comment lines in each OBJ file, and the
     /// loader builds one submesh per material.
+    /// v0.1.16: face corners are parsed as full v/vt/vn triples
+    /// and deduped, so Blender exports (split normals/UVs, flat
+    /// faceted shading on the cave model) load correctly beside
+    /// the aligned-index Kenney files. LoadMesh exposes the raw
+    /// mesh + submesh material names for the cave, whose PBR
+    /// materials are assigned by WorldBuilder.
     /// </summary>
     public static class ObjModelLoader
     {
@@ -21,12 +27,6 @@ namespace IronManGame
             new Dictionary<string, GameObject>();
         private static Texture2D _colormap;
         private static bool _colormapTried;
-
-        private struct MatDef
-        {
-            public Color Color;
-            public bool UseTexture;
-        }
 
         /// <summary>
         /// Returns a fresh instance of the named model (e.g. "barrel"),
@@ -74,24 +74,37 @@ namespace IronManGame
             return _colormap;
         }
 
-        private static GameObject BuildPrefab(string modelName)
+        /// <summary>
+        /// Parses a model into a Mesh with one submesh per usemtl
+        /// material; materialNames[i] names submesh i. Returns
+        /// null (and empty names) when the file is missing.
+        /// </summary>
+        public static Mesh LoadMesh(string modelName,
+            out string[] materialNames,
+            out Dictionary<string, Color> materialColors)
         {
-            TextAsset asset = Resources.Load<TextAsset>("Models/" + modelName + ".obj");
+            materialNames = new string[0];
+            materialColors = new Dictionary<string, Color>();
+            TextAsset asset = Resources.Load<TextAsset>(
+                "Models/" + modelName + ".obj");
             if (asset == null)
             {
-                Debug.LogWarning("IronManGame: model not found: " + modelName);
+                Debug.LogWarning(
+                    "IronManGame: model not found: " + modelName);
                 return null;
             }
 
-            var mats = new Dictionary<string, MatDef>();
+            var srcVerts = new List<Vector3>();
+            var srcNormals = new List<Vector3>();
+            var srcUvs = new List<Vector2>();
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
             var uvs = new List<Vector2>();
-            // Per-material triangle index lists (indices into verts).
+            var cornerCache = new Dictionary<string, int>();
             var subTris = new Dictionary<string, List<int>>();
             var subOrder = new List<string>();
             string currentMat = "default";
-            mats[currentMat] = new MatDef { Color = Color.white, UseTexture = false };
+            materialColors[currentMat] = Color.white;
 
             string[] lines = asset.text.Split('\n');
             for (int li = 0; li < lines.Length; li++)
@@ -102,28 +115,25 @@ namespace IronManGame
                 {
                     string[] p = line.Split(' ');
                     if (p.Length >= 6)
-                    {
-                        mats[p[1]] = new MatDef
-                        {
-                            Color = new Color(Parse(p[2]), Parse(p[3]), Parse(p[4])),
-                            UseTexture = p[5] == "1"
-                        };
-                    }
+                        materialColors[p[1]] = new Color(
+                            Parse(p[2]), Parse(p[3]), Parse(p[4]));
                 }
                 else if (line.StartsWith("v "))
                 {
                     string[] p = line.Split(' ');
-                    verts.Add(new Vector3(Parse(p[1]), Parse(p[2]), Parse(p[3])));
+                    srcVerts.Add(new Vector3(
+                        Parse(p[1]), Parse(p[2]), Parse(p[3])));
                 }
                 else if (line.StartsWith("vn "))
                 {
                     string[] p = line.Split(' ');
-                    normals.Add(new Vector3(Parse(p[1]), Parse(p[2]), Parse(p[3])));
+                    srcNormals.Add(new Vector3(
+                        Parse(p[1]), Parse(p[2]), Parse(p[3])));
                 }
                 else if (line.StartsWith("vt "))
                 {
                     string[] p = line.Split(' ');
-                    uvs.Add(new Vector2(Parse(p[1]), Parse(p[2])));
+                    srcUvs.Add(new Vector2(Parse(p[1]), Parse(p[2])));
                 }
                 else if (line.StartsWith("usemtl "))
                 {
@@ -132,8 +142,8 @@ namespace IronManGame
                     {
                         subTris[currentMat] = new List<int>();
                         subOrder.Add(currentMat);
-                        if (!mats.ContainsKey(currentMat))
-                            mats[currentMat] = new MatDef { Color = Color.white, UseTexture = false };
+                        if (!materialColors.ContainsKey(currentMat))
+                            materialColors[currentMat] = Color.white;
                     }
                 }
                 else if (line.StartsWith("f "))
@@ -147,13 +157,18 @@ namespace IronManGame
                         subTris[currentMat] = tris;
                         subOrder.Add(currentMat);
                     }
-                    // Fan-triangulate (our files are already triangles).
-                    int first = FaceIndex(p[1]);
+                    int first = CornerIndex(p[1], srcVerts,
+                        srcNormals, srcUvs, verts, normals, uvs,
+                        cornerCache);
                     for (int i = 2; i + 1 < p.Length; i++)
                     {
                         tris.Add(first);
-                        tris.Add(FaceIndex(p[i]));
-                        tris.Add(FaceIndex(p[i + 1]));
+                        tris.Add(CornerIndex(p[i], srcVerts,
+                            srcNormals, srcUvs, verts, normals,
+                            uvs, cornerCache));
+                        tris.Add(CornerIndex(p[i + 1], srcVerts,
+                            srcNormals, srcUvs, verts, normals,
+                            uvs, cornerCache));
                     }
                 }
             }
@@ -162,50 +177,110 @@ namespace IronManGame
 
             var mesh = new Mesh { name = modelName };
             if (verts.Count > 65000)
-                mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                mesh.indexFormat =
+                    UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.SetVertices(verts);
-            if (normals.Count == verts.Count) mesh.SetNormals(normals);
-            if (uvs.Count == verts.Count) mesh.SetUVs(0, uvs);
+            bool hasNormals = normals.Count == verts.Count
+                && srcNormals.Count > 0;
+            if (hasNormals) mesh.SetNormals(normals);
+            if (srcUvs.Count > 0) mesh.SetUVs(0, uvs);
             mesh.subMeshCount = subOrder.Count;
-            var materials = new Material[subOrder.Count];
-            for (int s = 0; s < subOrder.Count; s++)
+            for (int sub = 0; sub < subOrder.Count; sub++)
+                mesh.SetTriangles(subTris[subOrder[sub]], sub);
+            if (!hasNormals) mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+            materialNames = subOrder.ToArray();
+            return mesh;
+        }
+
+        private static int CornerIndex(string token,
+            List<Vector3> srcVerts, List<Vector3> srcNormals,
+            List<Vector2> srcUvs, List<Vector3> verts,
+            List<Vector3> normals, List<Vector2> uvs,
+            Dictionary<string, int> cache)
+        {
+            int cached;
+            if (cache.TryGetValue(token, out cached)) return cached;
+            string[] parts = token.Split('/');
+            int vi = ObjIndex(parts[0], srcVerts.Count);
+            int ti = parts.Length > 1 && parts[1].Length > 0
+                ? ObjIndex(parts[1], srcUvs.Count) : -1;
+            int ni = parts.Length > 2 && parts[2].Length > 0
+                ? ObjIndex(parts[2], srcNormals.Count) : -1;
+            int idx = verts.Count;
+            verts.Add(vi >= 0 ? srcVerts[vi] : Vector3.zero);
+            normals.Add(ni >= 0 ? srcNormals[ni] : Vector3.up);
+            uvs.Add(ti >= 0 ? srcUvs[ti] : Vector2.zero);
+            cache[token] = idx;
+            return idx;
+        }
+
+        private static int ObjIndex(string num, int count)
+        {
+            int idx;
+            if (!int.TryParse(num, NumberStyles.Integer,
+                    CultureInfo.InvariantCulture, out idx))
+                return -1;
+            if (idx < 0) idx = count + idx + 1;
+            return idx >= 1 && idx <= count ? idx - 1 : -1;
+        }
+
+        private static GameObject BuildPrefab(string modelName)
+        {
+            string[] subOrder;
+            Dictionary<string, Color> colors;
+            Mesh mesh = LoadMesh(modelName, out subOrder, out colors);
+            if (mesh == null) return null;
+
+            // Texture flag rides in the #mat lines; re-read them
+            // cheaply for the Kenney colormap models.
+            var texMats = new HashSet<string>();
+            TextAsset asset = Resources.Load<TextAsset>(
+                "Models/" + modelName + ".obj");
+            if (asset != null)
             {
-                mesh.SetTriangles(subTris[subOrder[s]], s);
-                MatDef def = mats[subOrder[s]];
+                foreach (string raw in asset.text.Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (!line.StartsWith("#mat ")) continue;
+                    string[] p = line.Split(' ');
+                    if (p.Length >= 6 && p[5] == "1")
+                        texMats.Add(p[1]);
+                }
+            }
+
+            var materials = new Material[subOrder.Length];
+            for (int sIdx = 0; sIdx < subOrder.Length; sIdx++)
+            {
+                string matName = subOrder[sIdx];
+                Color col;
+                if (!colors.TryGetValue(matName, out col))
+                    col = Color.white;
                 var mat = new Material(Shader.Find("Standard"))
                 {
-                    name = subOrder[s],
-                    color = def.Color
+                    name = matName,
+                    color = col
                 };
                 mat.SetFloat("_Metallic", 0.25f);
                 mat.SetFloat("_Glossiness", 0.35f);
-                if (def.UseTexture && Colormap() != null)
+                if (texMats.Contains(matName) && Colormap() != null)
                 {
                     mat.mainTexture = Colormap();
                     mat.color = Color.white;
                 }
-                materials[s] = mat;
+                materials[sIdx] = mat;
             }
-            if (normals.Count != verts.Count) mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
 
             var go = new GameObject(modelName);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = go.AddComponent<MeshRenderer>();
             renderer.sharedMaterials = materials;
-            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            go.SetActive(false); // template; instances are activated on clone
+            renderer.shadowCastingMode =
+                UnityEngine.Rendering.ShadowCastingMode.On;
+            go.SetActive(false);
             Object.DontDestroyOnLoad(go);
             return go;
-        }
-
-        private static int FaceIndex(string token)
-        {
-            int slash = token.IndexOf('/');
-            string num = slash >= 0 ? token.Substring(0, slash) : token;
-            int idx;
-            int.TryParse(num, NumberStyles.Integer, CultureInfo.InvariantCulture, out idx);
-            return idx - 1; // OBJ is 1-based; our files never use negative indices
         }
 
         private static float Parse(string s)

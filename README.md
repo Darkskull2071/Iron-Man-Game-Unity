@@ -1,4 +1,39 @@
-# Iron Man Game — Unity Port v0.1.15
+# Iron Man Game — Unity Port v0.1.17
+
+## v0.1.17 — small dark cave, workshop in corner
+
+- Blender cave halved: 22x19 m chamber, ~7.8 m vault, tunnel z -9.5..-24, pad z=-21.5, spawn (0,0.1,7.5), bench (-5.5,-6.5).
+- Dark grey-brown faceted rock, dim ambient/fog; lamps and forge are warm pools of light; skylight shaft subtle.
+- Workshop tucked in NW corner: bench, suit frame, brick forge + anvil, beam frame with cone lamps, green crates. Cot/storage south, suit stands NE, turrets/pickups/triggers rescaled.
+
+## v0.1.16
+
+**Cave sculpted in Blender.** Tucker approved sculpting the
+cave in Blender and sent a reference: low-poly faceted rock
+cave, warm tan/brown walls with darker grey edges, open
+workshop under a wooden beam frame with hanging cone lamps,
+brick forge with anvil, stacked green crates, cot at the side,
+warm lamp light against a dark cave.
+
+- **One Blender model.** `Tools/blender_cave.py` (headless
+  bpy, Blender 4.2.23 LTS) builds the whole cave as a single
+  sculpted mesh — chamber, vault + skylight, wet band, floor,
+  tunnel, stalactites/stalagmites, columns, tunnel-mouth arch,
+  ledges/ramps — with noise displacement, corrective smooth
+  and flat/faceted normals. Exported to
+  `Assets/Resources/Models/cave.obj.txt` (17,158 verts,
+  28,136 tris, rock/rockDark/wetRock/floor submeshes,
+  world-scale UVs) and loaded at runtime with a MeshCollider.
+  The .blend source is kept beside the project, not in the zip.
+- **Same layout.** Anchors unchanged from v0.1.15 (spawn,
+  bench, suit frame, forge, stands, tunnel, pad, skylight),
+  so quest, sun shaft, lighting and audio line up as before.
+- **Reference dressing.** Wooden beam frame + hanging cone
+  lamps over the workshop, brick courses on the forge front,
+  stacked green crates and inert storage props east, warm
+  flat-colour cave materials (no noise texture — clean facets).
+- **Loader.** OBJ parser now handles full v/vt/vn face
+  triples (Blender split normals/UVs); Kenney models unchanged.
 
 ## v0.1.15
 
