@@ -12,9 +12,23 @@ namespace IronManGame
     /// restored later if he asks. Weapon/flight effects never
     /// referenced gauntlet transforms — they originate from the
     /// camera — so removal changes nothing else. No player shadow.
+    ///
+    /// v0.1.14 polish: the entry points used to start with a bare
+    /// unconditional return, which made everything below them
+    /// unreachable code (4x CS0162 in the editor). They now early-
+    /// out on the PlayerModelEnabled flag instead: same runtime
+    /// behaviour, no unreachable code, and the dormant model below
+    /// stays compilable so it cannot silently rot. Restoring the
+    /// model means flipping the flag AND re-adding the BuildBody /
+    /// BuildGauntlets call sites (they have no callers today —
+    /// BuildPlayer in WorldBuilder.cs is where they belonged).
     /// </summary>
     public partial class IronManGame
     {
+        // Deliberately NOT const: a const false would make the
+        // guarded code provably unreachable again (CS0162).
+        private static readonly bool PlayerModelEnabled = false;
+
         private class BodyPart
         {
             public Renderer Renderer;
@@ -47,8 +61,7 @@ namespace IronManGame
 
         private void BuildBody()
         {
-            return; // v0.1.6: player model removed (see class note)
-            // ReSharper disable once HeuristicUnreachableCode
+            if (!PlayerModelEnabled) return; // v0.1.6: model removed
             var root = new GameObject("Body");
             root.transform.SetParent(_player.transform, false);
             _bodyRoot = root.transform;
@@ -117,7 +130,7 @@ namespace IronManGame
 
         private void BuildGauntlets()
         {
-            return; // v0.1.6: player model removed
+            if (!PlayerModelEnabled) return; // v0.1.6: model removed
             BuildGauntlet(-1f);
             BuildGauntlet(1f);
         }
@@ -174,7 +187,7 @@ namespace IronManGame
 
         private void ApplyBodySuit(int mark)
         {
-            return; // v0.1.6: no body to recolor
+            if (!PlayerModelEnabled) return; // v0.1.6: no body
             bool suited = mark > 0;
             Color primary = suited ? SuitColors[mark]
                 : new Color(0.22f, 0.24f, 0.30f);          // dark shirt
@@ -228,7 +241,7 @@ namespace IronManGame
 
         private void UpdateBody(float dt, bool flying, float wishLen, float speed)
         {
-            return; // v0.1.6: no body to animate (avoids null limbs)
+            if (!PlayerModelEnabled) return; // v0.1.6: no body
             _moveAmount = Mathf.MoveTowards(_moveAmount,
                 wishLen > 0.1f && _controller.isGrounded ? 1f : 0f, dt * 6f);
             _flightAmount = Mathf.MoveTowards(_flightAmount,

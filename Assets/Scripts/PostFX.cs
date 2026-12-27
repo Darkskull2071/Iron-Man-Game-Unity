@@ -23,6 +23,17 @@ namespace IronManGame
     /// of the fake additive cone alone. DayNight.cs feeds
     /// SunDirection/SunTint/SunVisibility every frame.
     ///
+    /// v0.1.14: camera motion blur, velocity-less. The yaw/pitch
+    /// delta since last frame becomes a screen-space blur vector
+    /// and the composite pass (3) averages a few taps along it
+    /// instead of the single sample + FXAA. No history buffer,
+    /// so no ghosting, no accumulation RT to resize or clear,
+    /// and nothing to smear across title -> game or a pause.
+    /// F2-gated via Levels (ApplyQuality sets 3 / 4 / 5): off on
+    /// Low, subtle on Medium, slightly stronger on High. Only
+    /// camera rotation blurs; translation and moving objects do
+    /// not, which keeps it cheap and predictable at 60fps.
+    ///
     /// The Canvas is ScreenSpaceOverlay, so HUD/menus/title text
     /// render after this and stay crisp; only the 3D scene (and
     /// the cave behind the title) is graded.
@@ -50,6 +61,13 @@ namespace IronManGame
         public int Levels = 4;        // F2 tier sets 3 / 4 / 5
         public bool Fxaa = true;
 
+        // Camera motion blur (v0.1.14). Toggle plus a strength
+        // multiplier for tuning; the F2 tier still gates it
+        // (off Low / subtle Medium / stronger High, keyed off
+        // Levels so no other file has to wire it up).
+        public bool MotionBlur = true;
+        public float MotionBlurStrength = 1f;
+
         // God rays (v0.1.11), driven by DayNight.cs.
         public Vector3 SunDirection =
             new Vector3(-0.355f, 0.743f, 0.567f);
@@ -60,6 +78,14 @@ namespace IronManGame
         private Material _material;
         private Camera _camera;
         private bool _failed;
+
+        // Motion-blur state: last frame's camera orientation and
+        // position, plus the Levels value seen then (a change
+        // means F2 was pressed, so drop the baseline).
+        private Vector3 _prevForward;
+        private Vector3 _prevPosition;
+        private bool _hasPrevFrame;
+        private int _prevLevels = -1;
 
         private void Awake()
         {
@@ -84,6 +110,13 @@ namespace IronManGame
             }
         }
 
+        private void OnEnable()
+        {
+            // Fresh baseline after (re)enable: the first frame
+            // back must not blur against a stale orientation.
+            _hasPrevFrame = false;
+        }
+
         private void OnDestroy()
         {
             if (_material != null) DestroyImmediate(_material);
@@ -104,6 +137,99 @@ namespace IronManGame
             _material.SetVector("_TexelSize", new Vector4(
                 1f / src.width, 1f / src.height,
                 src.width, src.height));
+        }
+
+        // Motion-blur vector for this frame, packed for the
+        // shader: xy = blur length in UV, z = tap count
+        // (0 = off, composite takes its normal path).
+        // Called exactly once per rendered frame; it always
+        // refreshes the baseline, even when blur is off, paused
+        // or on Low, so re-enabling never sees a stale delta.
+        private Vector4 MotionBlurParams(RenderTexture src)
+        {
+            if (_camera == null) return Vector4.zero;
+
+            // F2 quality change: clear the baseline so the
+            // switch frame itself never blurs.
+            if (Levels != _prevLevels)
+            {
+                _prevLevels = Levels;
+                _hasPrevFrame = false;
+            }
+
+            Transform camT = _camera.transform;
+            Vector3 forward = camT.forward;
+            Vector3 position = camT.position;
+            bool hadPrev = _hasPrevFrame;
+            Vector3 prevForward = _prevForward;
+            Vector3 prevPosition = _prevPosition;
+            _prevForward = forward;
+            _prevPosition = position;
+            _hasPrevFrame = true;
+
+            // Off on Low (Levels 3); Medium 4, High 5.
+            if (!MotionBlur || Levels < 4 || !hadPrev)
+                return Vector4.zero;
+
+            // Pause, hitch, alt-tab or first frame after a
+            // stall: a long gap is not camera motion.
+            float dt = Time.unscaledDeltaTime;
+            if (Time.timeScale <= 0f || dt <= 0f || dt > 0.1f)
+                return Vector4.zero;
+
+            // Teleport / title -> game spawn snap: real play
+            // (even flight) moves far less than 2m per frame.
+            if (Vector3.Distance(position, prevPosition) > 2f)
+                return Vector4.zero;
+
+            // Yaw from the flattened forwards, pitch from the
+            // elevation angle. Roll is ignored on purpose.
+            Vector3 prevFlat = new Vector3(
+                prevForward.x, 0f, prevForward.z);
+            Vector3 flat = new Vector3(forward.x, 0f, forward.z);
+            if (prevFlat.sqrMagnitude < 0.0001f
+                || flat.sqrMagnitude < 0.0001f)
+                return Vector4.zero; // looking straight up/down
+            float yawDelta = Vector3.SignedAngle(
+                prevFlat, flat, Vector3.up);
+            float pitchDelta =
+                (Mathf.Asin(Mathf.Clamp(forward.y, -1f, 1f))
+                - Mathf.Asin(Mathf.Clamp(prevForward.y, -1f, 1f)))
+                * Mathf.Rad2Deg;
+            float angle = Mathf.Sqrt(
+                yawDelta * yawDelta + pitchDelta * pitchDelta);
+
+            // Deadzone keeps slow pans and a still camera
+            // perfectly crisp (and on the FXAA path). A huge
+            // one-frame swing is a snap, not a flick: at 60fps
+            // 25 degrees/frame is 1500 degrees/second.
+            if (angle < 0.15f || angle > 25f)
+                return Vector4.zero;
+
+            bool high = Levels >= 5;
+            // Shutter fraction of the frame's rotation, and
+            // tap count. Medium: 0.35 / 6 taps, capped at
+            // 1.2% of screen width (~23px at 1920). High:
+            // 0.55 / 10 taps, capped at 2.0% (~38px).
+            float shutter = (high ? 0.55f : 0.35f)
+                * Mathf.Clamp(MotionBlurStrength, 0f, 2f);
+            if (shutter <= 0.001f) return Vector4.zero;
+            int taps = high ? 10 : 6;
+            float maxLength = high ? 0.020f : 0.012f;
+
+            // Degrees -> UV via the actual FOV, so the blur
+            // length tracks how far the image really moved.
+            float vFov = Mathf.Max(1f, _camera.fieldOfView);
+            float aspect = (float)src.width
+                / Mathf.Max(1, src.height);
+            float hFov = 2f * Mathf.Atan(
+                Mathf.Tan(vFov * 0.5f * Mathf.Deg2Rad) * aspect)
+                * Mathf.Rad2Deg;
+            Vector2 blur = new Vector2(
+                -yawDelta / hFov, -pitchDelta / vFov) * shutter;
+            if (blur.magnitude > maxLength)
+                blur = blur.normalized * maxLength;
+            return new Vector4(blur.x, blur.y, taps, 0f);
         }
 
         private void OnRenderImage(RenderTexture src,
@@ -212,6 +338,10 @@ namespace IronManGame
                 QualitySettings.activeColorSpace
                     == ColorSpace.Linear ? 1f : 0f);
             _material.SetFloat("_Fxaa", Fxaa ? 1f : 0f);
+            // Motion blur rides the composite pass: xy = UV
+            // blur vector, z = taps (0 = off this frame).
+            _material.SetVector("_MotionParams",
+                MotionBlurParams(src));
             SetTexelSize(src);
             Graphics.Blit(src, dest, _material, 3);
 

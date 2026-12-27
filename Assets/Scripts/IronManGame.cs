@@ -5,7 +5,7 @@ using UnityEngine.SceneManagement;
 namespace IronManGame
 {
     /// <summary>
-    /// Iron Man Game — Unity port (v0.1.13) of the Godot original.
+    /// Iron Man Game — Unity port (v0.1.14) of the Godot original.
     ///
     /// Everything (world, player, UI, audio) is built from code at
     /// runtime, exactly like the Godot version: the scene contains a
@@ -17,7 +17,7 @@ namespace IronManGame
     /// </summary>
     public partial class IronManGame : MonoBehaviour
     {
-        public const string Version = "0.1.13";
+        public const string Version = "0.1.14";
 
         private enum State { Title, Playing, Paused, Dead, Win }
         private State _state = State.Title;
@@ -217,6 +217,8 @@ namespace IronManGame
 
         private void HandleMenuKeys()
         {
+            if (Input.GetKeyDown(KeyCode.M))
+                _audio.SetMuted(!_audio.IsMuted);
             if (_state == State.Playing)
             {
                 if (_introT >= 0f)
@@ -253,6 +255,8 @@ namespace IronManGame
             }
             else if (_state == State.Title)
             {
+                if (_controlsPanel != null && _controlsPanel.activeSelf)
+                    return;
                 // Belt and braces: START also works from keyboard /
                 // controller, not just a mouse click on the button.
                 if (Input.GetKeyDown(KeyCode.Return)
@@ -395,12 +399,7 @@ namespace IronManGame
                 if (_stepTimer <= 0f)
                 {
                     _stepTimer = speed < 6f ? 0.42f : 0.32f;
-                    float[] stepPitch = { 1.15f, 0.62f, 0.9f, 0.95f };
-                    _audio.Play("step",
-                        stepPitch[_suit] * Random.Range(0.94f, 1.06f),
-                        _suit == 1 ? 2f : 0f);
-                    if (_suit == 1)
-                        _audio.Play("clank", Random.Range(0.7f, 0.85f), -13f);
+                    _audio.PlayFootstep(_suit, speed >= 6f);
                 }
             }
             else

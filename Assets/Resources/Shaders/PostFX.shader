@@ -8,7 +8,11 @@ Shader "IronMan/PostFX"
     //   2 = tent upsample (additive, accumulates into the
     //       larger level so every scale contributes)
     //   3 = composite: scene + bloom + god rays, ACES filmic
-    //       tonemap, saturation/contrast, vignette, light FXAA
+    //       tonemap, saturation/contrast, vignette, light FXAA;
+    //       camera motion blur (v0.1.14) also lives here: when
+    //       _MotionParams.z > 0 the scene sample becomes a few
+    //       taps along the rotation-delta vector, replacing
+    //       FXAA for that frame (blur supersedes it)
     //   4 = god rays (v0.1.11): bright-pass occlusion mask +
     //       radial blur toward the sun screen position
     // Lives in Resources so code can load it in editor and build.
@@ -168,6 +172,10 @@ Shader "IronMan/PostFX"
             float _Vignette;
             float _IsLinear;  // 1 = linear color space project
             float _Fxaa;      // 0/1
+            // xy = motion-blur vector in UV (full length,
+            // taps are centred on the pixel), z = tap count
+            // (0 = off: normal sample + FXAA path), w unused
+            float4 _MotionParams;
 
             float3 AcesFilmic(float3 x)
             {
@@ -189,11 +197,43 @@ Shader "IronMan/PostFX"
             fixed4 fragComposite(v2f i) : SV_Target
             {
                 float2 uv = i.uv;
-                float3 scene = SampleScene(uv);
+                float3 scene = float3(0.0, 0.0, 0.0);
+
+                // Camera motion blur (v0.1.14): average taps
+                // along the rotation-delta vector, centred on
+                // the pixel so there is no directional lag.
+                // Triangular weights soften tap banding.
+                // Bloom and god rays below stay single-sample:
+                // both are already low-frequency, and blurring
+                // them too would cost taps for no visible gain.
+                if (_MotionParams.z > 0.5)
+                {
+                    int taps = (int)_MotionParams.z;
+                    float3 accum = float3(0.0, 0.0, 0.0);
+                    float weightSum = 0.0;
+                    // Constant bound for D3D11, matching the
+                    // god-ray loop; the uniform breaks early
+                    // (6 taps Medium, 10 High).
+                    for (int s = 0; s < 12; s++)
+                    {
+                        if (s >= taps) break;
+                        float t = (float)s
+                            / max((float)taps - 1.0, 1.0) - 0.5;
+                        float wgt = 1.0 - abs(t);
+                        accum += SampleScene(
+                            uv + _MotionParams.xy * t) * wgt;
+                        weightSum += wgt;
+                    }
+                    scene = accum / max(weightSum, 0.0001);
+                }
+                else
+                {
+                scene = SampleScene(uv);
 
                 // Light FXAA: MSAA cannot be relied on once an
                 // image effect owns the camera target, so blend
                 // along luma edges ourselves. Subtle by design.
+                // Skipped while motion blur is active (above).
                 if (_Fxaa > 0.5)
                 {
                     float2 d = _TexelSize.xy;
@@ -225,6 +265,7 @@ Shader "IronMan/PostFX"
                         scene = (lB < lMin || lB > lMax) ? rgbA : rgbB;
                     }
                 }
+                } // end no-motion-blur path
 
                 float3 bloom = tex2D(_BloomTex, uv).rgb;
                 if (_IsLinear < 0.5)

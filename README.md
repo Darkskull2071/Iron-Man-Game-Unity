@@ -1,4 +1,26 @@
-# Iron Man Game — Unity Port v0.1.13
+# Iron Man Game — Unity Port v0.1.14
+
+## v0.1.14
+
+**Polish pass.** Tucker chose polish over new systems.
+- **Motion blur.** Cheap rotation-delta directional blur in
+  PostFX (no velocity buffer, no history ghosting): off on
+  F2 Low, subtle Medium, stronger High. Still camera stays
+  crisp; title/pause/teleport frames never smear.
+- **Sound.** Procedural audio rebalanced end to end:
+  soft-clip + per-clip peak targets (no more clipping),
+  cave ambience bed, richer forge/hum loops, 3 s welding
+  sizzle matching build FX, build/equip clanks, UI
+  click/hover, objective sting, metal footsteps in suits,
+  pause ducking, M to mute.
+- **Menus.** Consistent panels/accent rules, button
+  hover/selected states that actually register, explicit
+  wrap-around controller navigation with pre-selected
+  buttons, corrected controls list, font fallback that
+  can never return null.
+- **Warnings.** PlayerBody CS0162 unreachable-code warnings
+  fixed properly (dormant player model gated by a
+  non-const flag; model still off).
 
 ## v0.1.13
 
