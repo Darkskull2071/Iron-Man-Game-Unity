@@ -73,15 +73,9 @@ namespace IronManGame
             return Mathf.Lerp(Mathf.Lerp(a, b, u), Mathf.Lerp(c, d, u), v);
         }
 
-        /// <summary>GLSL-style smoothstep(edge0, edge1, x).
-        /// Mathf.SmoothStep(from, to, t) is an interpolation,
-        /// NOT this — using it as a mask was a latent bug in
-        /// the PBR worn/damp factors (fixed below too).</summary>
-        private static float SStep(float edge0, float edge1, float x)
-        {
-            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
-            return t * t * (3f - 2f * t);
-        }
+        // SStep (GLSL smoothstep) is defined once in
+        // DayNight.cs — partial class, shared. Do not
+        // redefine here (CS0111 in v0.1.21).
 
         /// <summary>Seamless Voronoi edge distance (F2-F1):
         /// 0 on cell borders, growing inside cells. Cell

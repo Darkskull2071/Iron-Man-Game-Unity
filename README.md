@@ -14,7 +14,8 @@ m_ActiveColorSpace: 1 Linear); the editor guard re-enforces
 both on load and before every Play, and logs every Input-ish
 property name if enforcement ever misses. InputManager.asset
 already ships all 16 axes (Horizontal/Vertical/Mouse/Jump/
-Fire/Submit/Cancel/Pad*).
+Fire/Submit/Cancel/Pad*). Also fixes CS0111 duplicate
+SStep across partial files (v0.1.21 compile error).
 
 ## v0.1.21
 
